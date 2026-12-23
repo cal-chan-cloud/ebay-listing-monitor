@@ -17,3 +17,6 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Run offline test suite
         run: python tests/test_monitor.py
+      - name: Run the eBay API / block / parking tests
+        if: ${{ !cancelled() }}
+        run: python tests/test_api.py

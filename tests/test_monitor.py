@@ -496,14 +496,19 @@ ok("a 0-matched pass after a 0-scraped DOWN is not a recovery", not any("recover
 run([L("1", "$200.00", 200.0)])
 ok("...the next pass that matches is", any("recover" in t.lower() for t, _ in health))
 # 2026-11-09: when eBay refuses every search, the notice says so (not "maybe a layout change"),
-# a DOWN recorded before the reminder timestamps existed isn't re-announced at once, and one
-# still unresolved a day after its last notice is announced again.
+# and says it once (2026-12-23: six weeks of daily @mentions about the same block).
 health.clear()
 m.EBAY_BLOCK.update(fails=15, since=m.datetime.now(m.timezone.utc), next_probe=m.time.monotonic() + 900)
 run([])
 ok("a DOWN while eBay refuses every search names the block", any("refusing the monitor's searches" in txt
                                                                  for _, txt in health))
 health.clear()
+m.meta_set(conn, "health_notice_at", (m.datetime.now(m.timezone.utc) - m.timedelta(hours=25)).isoformat())
+run([])
+ok("...once: still on a day later, it isn't announced again", health == [])
+m.EBAY_BLOCK.update(fails=0, since=None, next_probe=0.0)
+# Any other DOWN is announced again a day after its last notice, but one recorded before the
+# reminder timestamps existed isn't re-announced at once.
 m.meta_set(conn, "health_notice_at", "")
 run([])
 ok("a DOWN without a notice timestamp (recorded by older code) is not re-announced at once", health == [])
@@ -518,7 +523,6 @@ m.meta_set(conn, "health_notice_at", (m.datetime.now(m.timezone.utc) - m.timedel
 run([])
 ok("...and one with no recorded start time still says it's still down",
    any(txt.startswith("Still down (for over a day).") for _, txt in health))
-m.EBAY_BLOCK.update(fails=0, since=None, next_probe=0.0)
 run([L("1", "$200.00", 200.0)])
 
 stale = (m.datetime.now(m.timezone.utc) - m.timedelta(days=40)).date().isoformat()

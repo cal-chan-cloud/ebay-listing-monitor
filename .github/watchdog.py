@@ -16,6 +16,11 @@ queued, and the last run either finished normally or failed only at "Queue the n
 until the next cron fire). A run that crashed while scanning is left alone (alert only)
 unless nothing has run for STALE_HOURS.
 
+A PARKED monitor (eBay has refused every search for hours: meta "ebay_block" in seen.db) is idle
+on purpose between its checks, and it has announced the outage itself: nothing above is a problem
+then, except a crash. The watchdog only makes sure the checks keep coming, by quietly queuing one
+when GitHub's schedule hasn't started any for PARKED_CHECK_HOURS.
+
 Because it's a distinct workflow, a break in the monitor workflow itself doesn't stop
 this. The Discord alert (and log) is the signal; the job FAILS only when that alert can't
 be delivered (no or rejected webhook), so GitHub's failed-run email reaches the owner.
@@ -33,6 +38,7 @@ from datetime import datetime, timezone
 STALE_HOURS = 5.0     # alert when no monitor run has been ACTIVE for this long
 TIMEOUT_MINUTES = 300  # monitor.yml timeout-minutes: a run cancelled after this long hit it
 RESTART_AFTER_MIN = 15  # a finished run queues its successor within ~1 min; 15 min idle = dropped
+PARKED_CHECK_HOURS = 6.0   # parked: queue a check when no run has started one for this long
 REQUEUE_STEP = "Queue the next run"
 # Steps that run no scan: when only these failed it was GitHub (git, the API, setup), not the
 # monitor's code, so the chain is restarted at once instead of waiting STALE_HOURS like a crash.
@@ -174,6 +180,20 @@ def workflow_state():
         return None
 
 
+def monitor_parked():
+    """Did the monitor's last scan leave it parked (block_parked in ebay_monitor.py)?"""
+    try:
+        if not os.path.exists(DB):
+            return False
+        c = sqlite3.connect(DB)
+        row = c.execute("SELECT value FROM meta WHERE key='ebay_block'").fetchone()
+        c.close()
+        return bool(row and row[0] and json.loads(row[0]).get("parked"))
+    except Exception as e:
+        print(f"watchdog: could not read the block state: {e}", file=sys.stderr)
+        return False
+
+
 def seen_db_commit_age_hours():
     """Age in hours of the newest seen.db commit, or None if unreadable.
 
@@ -202,6 +222,8 @@ def main():
     problems = []
     restart = None          # why the requeue chain looks dropped (-> dispatch a new run)
     alive = None            # a monitor run is running or queued (None: couldn't tell)
+    parked = monitor_parked()
+    check_due = False       # parked, and GitHub's schedule hasn't started a check for too long
 
     # Disabling monitor.yml is how the owner STOPS the monitor: don't alert (or try to restart
     # it) every few hours afterwards. GitHub's own inactivity disable is a different story.
@@ -242,7 +264,7 @@ def main():
         if not running:
             last = max(ended) if ended else _t(runs[-1], "createdAt")
             idle_h = (now - last).total_seconds() / 3600
-            if idle_h > STALE_HOURS:
+            if idle_h > STALE_HOURS and not parked:
                 problems.append(
                     f"No monitor run has been active for {idle_h:.1f}h (last ended: {last:%Y-%m-%d %H:%M} UTC). "
                     "GitHub cron may be throttled/disabled, or the workflow is failing to trigger.")
@@ -278,6 +300,8 @@ def main():
             idle_min = (now - _t(newest, "updatedAt")).total_seconds() / 60
             if restart is not None:
                 pass
+            elif parked and not crashed:
+                check_due = idle_min >= PARKED_CHECK_HOURS * 60
             elif not crashed and newest.get("conclusion") == "success" and idle_min >= RESTART_AFTER_MIN:
                 restart = (f"The monitor stopped at {_t(newest, 'updatedAt'):%Y-%m-%d %H:%M} UTC: its last run "
                            "finished normally but no next run was queued.")
@@ -288,9 +312,10 @@ def main():
     elif runs is None:
         # gh ERRORED — fall back to a gh-independent liveness signal (seen.db commit
         # recency) so a stopped monitor is still caught. Wide threshold (2x) avoids false
-        # alarms on quiet periods / a single transient gh blip within the window.
+        # alarms on quiet periods / a single transient gh blip within the window (a parked
+        # monitor commits seen.db only when it checks: a few times a day, so wider still).
         age_h = seen_db_commit_age_hours()
-        if age_h is not None and age_h > 2 * STALE_HOURS:
+        if age_h is not None and age_h > (5 * PARKED_CHECK_HOURS if parked else 2 * STALE_HOURS):
             problems.append(
                 f"gh CLI is unavailable AND seen.db hasn't been committed in {age_h:.1f}h — "
                 "the monitor appears stopped (can't confirm via GitHub API).")
@@ -304,9 +329,11 @@ def main():
     # A committed health DOWN is the monitor's OWN verdict, already announced by it (it re-sends
     # it once a day while it lasts). Repeating it every few hours while the monitor still runs
     # only doubled the @mentions (2026-11-09: the 4:10 PM notice, then this at 7:36 PM), so it is
-    # raised here only when no monitor run is alive to speak for itself.
+    # raised here only when no monitor run is alive to speak for itself (or to be parked).
     try:
-        if os.path.exists(DB) and alive is not True:
+        if parked:
+            print("watchdog: the monitor is parked (eBay refuses its searches; it has said so once).")
+        elif os.path.exists(DB) and alive is not True:
             c = sqlite3.connect(DB)
             row = c.execute("SELECT value FROM meta WHERE key='health'").fetchone()
             if row and row[0] == "down":
@@ -320,6 +347,10 @@ def main():
     except Exception as e:
         print(f"watchdog: health read error: {e}", file=sys.stderr)
 
+    if check_due and not dispatch_monitor():
+        problems.append("The monitor is parked while eBay refuses its searches, no check has run for over "
+                        f"{PARKED_CHECK_HOURS:.0f} h, and a new one couldn't be queued. Start one from Actions → "
+                        "eBay Listing Monitor → Run workflow.")
     healed = False
     if restart is not None:
         healed = dispatch_monitor()
@@ -337,7 +368,7 @@ def main():
             # GitHub's failed-workflow email reaches the owner.
             sys.exit(1)
     else:
-        print("watchdog: monitor is running and healthy.")
+        print("watchdog: nothing to report." if parked else "watchdog: monitor is running and healthy.")
 
 
 if __name__ == "__main__":

@@ -182,6 +182,47 @@ gh secret set DISCORD_WEBHOOK_URL -R cal-chan-cloud/ebay-listing-monitor --body 
 **To add/change cards:** edit `config.json` and push (`git push`), or just ask.
 The change takes effect on the next scheduled run.
 
+### Official eBay API
+
+Since 2026-11-09 eBay's bot protection has refused every search the monitor makes on the website,
+so no alerts can fire. eBay's **Browse API** is the supported way to search from a program: free
+keys, and the monitor switches to it by itself as soon as both keys exist.
+
+1. Register at [developer.ebay.com](https://developer.ebay.com/) (free; eBay asks for a business
+   email address and takes about a business day to approve).
+2. On its **Application Keys** page, create a **Production** keyset. eBay keeps it disabled until
+   you answer its *marketplace account deletion* question (the **Notifications** link next to the
+   keyset): either subscribe, or use its *Not persisting eBay data* option and give a reason. To
+   answer it: the monitor stores listing numbers, prices, grades and dates in `seen.db`, and nothing
+   about sellers or buyers.
+3. Add the two values as repository secrets (each command asks for the value; never commit them):
+   ```
+   gh secret set EBAY_CLIENT_ID     -R cal-chan-cloud/ebay-listing-monitor   # App ID (Client ID)
+   gh secret set EBAY_CLIENT_SECRET -R cal-chan-cloud/ebay-listing-monitor   # Cert ID (Client Secret)
+   ```
+4. Start a run: Actions → eBay Listing Monitor → **Run workflow**. A few minutes later Discord
+   shows either "✅ eBay monitor recovered" or what eBay objected to. If it shows nothing, the
+   first lines of the run's log say what is missing (e.g. only one of the two secrets is set). For
+   the raw results of every search, run "Build review corpus (manual)": it uses the API too.
+
+What changes with the API:
+
+- **Cadence** follows the daily quota (5,000 searches by default, resets at midnight Pacific):
+  sweeps every 2 min instead of 30 s, price bands every 30 min, a full pass per segment (~1.75 h),
+  about 4,500 searches a day. The intervals stretch by themselves when the calls left today run
+  short, and the log shows the count. With a higher quota (eBay raises it on request), put faster
+  settings in a top-level `"api"` object in `config.json`: `sweep_interval_seconds`,
+  `sweep_priority_interval_seconds`, `price_band_interval_seconds`, `poll_interval_seconds`. The
+  real quota is read from eBay; `daily_calls` only matters if that fails.
+- **Results** are the same kind of listings (Buy It Now, US and Canada, newest first), with exact
+  listing times. A price that depends on the chosen variation is marked "(multiple options)" and
+  never counts as under a price target. There are no sold prices: 🔥 deals keep using asking prices.
+- **First run**: listings that went up while the monitor was blind are recorded silently, except
+  ones posted minutes ago and up to 3 per watch that sit under a price target.
+- **Not confirmed yet** (2026-12-23, no keys to test with): eBay's documentation calls production
+  use of its Buy APIs partner-only, while eBay staff on its developer forum say Browse searches work
+  with any production keyset. If eBay refuses, the Discord notice quotes its message.
+
 > Notes: The local Windows Task Scheduler job has been **disabled** to avoid
 > duplicate alerts (cloud is now the single source). GitHub disables scheduled
 > workflows after 60 days of *zero* repo activity — the periodic `seen.db` commits
@@ -366,7 +407,8 @@ Add entries to the `watches` array in `config.json`:
 
 - **Health check** — if a whole scan scrapes 0 listings across every watch, or eBay
   serves only unrelated/off-query result pages (a soft-block), or 3 consecutive scans
-  match nothing, you get a one-time Discord ⚠️ alert (and a ✅ when it recovers). This
+  match nothing, you get a Discord ⚠️ alert (repeated once a day while it lasts, except for
+  eBay refusing every search: see the block breaker below) and a ✅ when it recovers. This
   is what stops a broken scraper from failing silently.
 - **Watch isolation** — a watch whose config/processing raises is skipped for that pass
   (the other watches and the health check still run) and a one-time ⚠️ "Watch error"
@@ -394,8 +436,9 @@ Add entries to the `watches` array in `config.json`:
   grades/keys/languages, non-numeric prices, CJK-only require clauses (matching is
   ASCII-normalised, so they match everything), excludes that make a watch unmatchable,
   price targets below `min_price`, or bad region codes.
-- **Tests + CI** — `tests/test_monitor.py` runs offline (grade/lot/region/price-drop/
-  validation/health); `.github/workflows/tests.yml` runs it on every push.
+- **Tests + CI** — `tests/test_monitor.py` (grade/lot/region/price-drop/validation/health)
+  and `tests/test_api.py` (eBay API, block, parking, notices) run offline;
+  `.github/workflows/tests.yml` runs both on every push.
 - **Scraper resilience** — bids, location, and price are read by text pattern with
   CSS-class fallbacks, so eBay's frequent layout renames are less likely to break it.
 - **Transient-error retries** — the HTTP session auto-retries connection resets and
@@ -449,12 +492,21 @@ Add entries to the `watches` array in `config.json`:
   (eBay's Akamai bot protection refused the monitor's searches from GitHub runners and from a
   home connection alike), the monitor stops searching: one probe search every 15 min (with
   the normal retries), sold lookups skipped, no runner rerolls (a fresh runner doesn't help),
-  and scanning resumes by itself at the first answered search. The HEALTH DOWN notice names
-  the block instead of guessing at a layout change, and a DOWN still unresolved 24 h after its
-  last notice is re-sent ("Still down since ..."). The watchdog no longer repeats a committed
-  DOWN while a monitor run is alive (that only doubled the @mentions). The monitor does not
-  try to get around the block (no proxies, TLS impersonation or headless browser); the
-  supported way back is eBay's official Browse API.
+  and scanning resumes by itself at the first answered search. The state is saved in `seen.db`
+  (meta `ebay_block`), so the next segment carries on from it instead of being refused afresh.
+  The monitor does not try to get around the block (no proxies, TLS impersonation or headless
+  browser); the supported way back is the [official API](#official-ebay-api).
+- **Parked (2026-12-23)** — after 6 h of refusals the monitor stops running around the clock: the
+  run ends, nothing is queued, and GitHub's schedule starts the next check (a ~1-min run every 3-8
+  hours; the watchdog queues one if none has started for 6 h). The first answered search brings
+  the normal chain back. **Run workflow** checks at once. Rejected API keys park it right away.
+- **One notice per block** — eBay refusing every search is announced once, with an @mention, and
+  then only when it ends: six weeks of daily "Still down" @mentions about the same block said
+  nothing new. It is said again only if the reason changes (e.g. rejected API keys). Any other DOWN
+  is still re-sent daily, and the watchdog doesn't repeat either one.
+- **Silent catch-up after a gap** — when eBay hasn't answered for over 24 h, each watch's first
+  searches afterwards record what went up meanwhile without pinging, exactly like a rules edit;
+  a listing posted minutes ago and up to 3 per watch under a price target still ping.
 - **Market-price cache** — a real recent-sold median is cached ~6h, but a failed or
   too-few-comps lookup (`None`) is *not* cached, so it's retried on the next scan
   instead of leaving the card without a market price for hours.
@@ -561,7 +613,6 @@ alerted so you never get a duplicate.
   first page covering several cards (measured: 10/10 of each card's newest listings for 3
   of 4 test groups). It isn't used yet; it is the route to sub-minute coverage of every
   watch from one IP (see `tools/http_ab.py`, group mode).
-- If eBay ever hard-blocks scraping, the robust alternative is the official
-  [eBay Browse API](https://developer.ebay.com/api-docs/buy/browse/overview.html)
-  (free dev account + OAuth) — `fetch_listings()` is the only function that would
-  need swapping.
+- eBay did hard-block the scraping (2026-11-09): the way back is the
+  [official API](#official-ebay-api). `fetch_listings()` picks the source; everything after it
+  (matching, dedup, alerts) is the same for both.

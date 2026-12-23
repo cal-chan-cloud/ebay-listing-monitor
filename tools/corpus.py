@@ -2,8 +2,10 @@
 """Diagnostics: fetch every watch's searches ONCE (throttled) and dump the raw results to JSON.
 
 Used to validate matching rules offline against real eBay titles (review / new-watch checks).
-It never alerts and never touches seen.db. Run it from a US machine: eBay localizes results
-by IP, so the script refuses to run when the egress country isn't the US.
+It never alerts and never touches seen.db. With EBAY_CLIENT_ID and EBAY_CLIENT_SECRET set, the
+searches go through eBay's official API, like the monitor's (one call each from the day's quota).
+Otherwise run it from a US machine: eBay localizes results by IP, so the script refuses to run when
+the egress country isn't the US.
 
     python tools/corpus.py corpus.json          # CORPUS_SPACING=3.0 seconds between requests
     CORPUS_LIMIT=4 CORPUS_RAW=4 python tools/corpus.py corpus.json   # + raw HTML of 4 pages in raw/
@@ -15,7 +17,7 @@ import json
 import os
 import sys
 import time
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import ebay_monitor as m  # noqa: E402
@@ -25,21 +27,11 @@ FIELDS = ("item_id", "title", "price_str", "price_low", "currency", "shipping", 
 DOMAIN = "www.ebay.com"
 
 
-def with_params(url, extra):
-    """url with the 'k=v&k2=v2' params in `extra` added or replacing existing ones."""
-    if not extra:
-        return url
-    parts = urlsplit(url)
-    params = dict(parse_qsl(parts.query, keep_blank_values=True))
-    params.update(dict(parse_qsl(extra, keep_blank_values=True)))
-    return urlunsplit(parts._replace(query=urlencode(params)))
-
-
 def main() -> int:
     out = sys.argv[1] if len(sys.argv) > 1 else "corpus.json"
     country = m.egress_country()
-    print(f"egress country: {country}")
-    if country and country != "US":
+    print(f"egress country: {country}; searching {'the official API' if m.api_enabled() else 'the website'}")
+    if country and country != "US" and not m.api_enabled():
         print("non-US egress: eBay would serve a local-buyer page; refusing to build a corpus")
         return m.EXIT_REROLL
     m._MIN_REQUEST_INTERVAL = float(os.environ.get("CORPUS_SPACING", "3.0"))
@@ -54,28 +46,27 @@ def main() -> int:
         jobs = jobs[:limit]
     raw_n = int(os.environ.get("CORPUS_RAW", "0") or 0)
 
-    # Capture the page each search actually got (raw HTML for parser checks), and apply the
-    # per-query URL extras, without changing fetch_listings itself.
-    session = m.get_session(DOMAIN)
-    real_get, last = session.get, {}
+    # Capture the page each search actually got (raw HTML for parser checks) without changing
+    # fetch_listings itself.
+    last = {}
+    if not m.api_enabled():
+        session = m.get_session(DOMAIN)
+        real_get = session.get
 
-    def _get(*a, **k):
-        r = real_get(*a, **k)
-        last["code"], last["text"] = r.status_code, r.text
-        return r
-    session.get = _get
-    real_url = m.build_search_url
+        def _get(*a, **k):
+            r = real_get(*a, **k)
+            last["code"], last["text"] = r.status_code, r.text
+            return r
+        session.get = _get
     corpus, t0, saved = [], time.time(), 0
     for n, (name, qi, q) in enumerate(jobs, 1):
         query, _, extra = q.partition("|")
-        m.build_search_url = lambda d, qq, **k: with_params(real_url(d, qq, **k), extra.strip())
         last.clear()
         try:
-            items, err = m.fetch_listings(DOMAIN, query.strip(), max_attempts=4), None
+            items, err = m.fetch_listings(DOMAIN, query.strip(), max_attempts=4,
+                                          params=dict(parse_qsl(extra.strip(), keep_blank_values=True))), None
         except Exception as e:  # keep going: one blocked query must not lose the rest
             items, err = [], repr(e)[:200]
-        finally:
-            m.build_search_url = real_url
         if saved < raw_n and last.get("code") == 200 and not err:
             saved += 1
             os.makedirs("raw", exist_ok=True)

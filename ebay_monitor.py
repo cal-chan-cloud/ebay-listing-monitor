@@ -911,8 +911,11 @@ def parse_price(text: str):
 _PRICE_RANGE = re.compile(r"\d\s*to\s*\D{0,4}\d", re.IGNORECASE)
 
 
+MULTI_OPTION = "(multiple options)"   # how a multi-variation listing's price is marked in API mode
+
+
 def is_price_range(price_str) -> bool:
-    return bool(_PRICE_RANGE.search(price_str or ""))
+    return bool(_PRICE_RANGE.search(price_str or "")) or MULTI_OPTION in (price_str or "")
 
 
 def _fmt_price(v):
@@ -1001,10 +1004,19 @@ class _Results(list):
 # eBay is blocking the monitor rather than throttling single requests (normally ~45% of first
 # attempts draw a 403 and ~97% succeed within 4): searches pause, one probe goes out every
 # BLOCK_PROBE_SECONDS, and the first answered search resumes scanning.
+# That block was still on six weeks later, with every segment tripping the breaker afresh and
+# probing on: ~2,000 refused requests a day from a runner kept busy around the clock. So the
+# state is saved in seen.db (meta ebay_block: a new segment carries on from it), and a refusal
+# that has lasted BLOCK_PARK_HOURS PARKS the monitor: the run ends instead of idling (step output
+# parked=1: the workflow queues no successor) and GitHub's schedule starts the next check. It
+# fires every 3-8 h, sometimes less often (measured 2026-12), so nearly every fire is a check.
 BLOCK_AFTER_FAILED_SEARCHES = 15
 BLOCK_PROBE_SECONDS = 900
+BLOCK_PARK_HOURS = 6
+BLOCK_PARKED_PROBE_HOURS = 3
 HEALTH_REMIND_HOURS = 24   # a health DOWN still unresolved this long after its last notice is re-sent
-EBAY_BLOCK = {"fails": 0, "since": None, "next_probe": 0.0}
+# reason: None = refused (or failing) on every try; the API adds 'keys' / 'denied' / 'quota'.
+EBAY_BLOCK = {"fails": 0, "since": None, "next_probe": 0.0, "reason": None, "detail": ""}
 _BLOCK_LOCK = threading.Lock()
 
 
@@ -1016,46 +1028,470 @@ def ebay_blocked() -> bool:
     return EBAY_BLOCK["since"] is not None
 
 
-def _block_note(answered: bool):
-    """Record one search's outcome (all attempts refused, or answered) for the block breaker."""
+def _long_block() -> bool:
+    return ebay_blocked() and datetime.now(timezone.utc) - EBAY_BLOCK["since"] >= timedelta(hours=BLOCK_PARK_HOURS)
+
+
+def block_parked() -> bool:
+    """Should the run end instead of waiting for eBay? Yes after BLOCK_PARK_HOURS of refusals, and
+    at once when the API turned the keys down: a run's secrets are fixed when it is queued, so only
+    a later run can bring better ones. (A used-up daily API quota never parks: it ends at a known time.)"""
+    if not ebay_blocked() or EBAY_BLOCK.get("reason") == "quota":
+        return False
+    return EBAY_BLOCK.get("reason") in ("keys", "denied") or _long_block()
+
+
+def block_probe_seconds() -> float:
+    return BLOCK_PARKED_PROBE_HOURS * 3600.0 if _long_block() else float(BLOCK_PROBE_SECONDS)
+
+
+def _block_gate(sold=False):
+    """Raise EbayBlocked while the breaker is open, except for the one search whose turn it is to
+    probe. The probe keeps the normal retries: ~45% of first attempts from a runner draw a random
+    403 even when eBay is fine, so a single try would miss a recovery about half the time. Sold
+    lookups (which need a sign-in anyway) are skipped and never take the probe slot; they never
+    count toward tripping or clearing the breaker either."""
+    if not ebay_blocked():
+        return
+    if sold:
+        raise EbayBlocked("eBay is refusing the monitor's searches (sold lookup skipped)")
+    with _BLOCK_LOCK:
+        every = block_probe_seconds()
+        if time.monotonic() < EBAY_BLOCK["next_probe"]:
+            raise EbayBlocked(f"eBay is refusing the monitor's searches (paused; probing every {every / 60:.0f} min)")
+        EBAY_BLOCK["next_probe"] = time.monotonic() + every
+
+
+def _block_note(answered: bool, reason=None, detail="", retry_in=None):
+    """Record one search's outcome (all attempts refused, or answered) for the block breaker.
+    `reason` (API only) = why no search can work for now, so the breaker opens at once rather than
+    after BLOCK_AFTER_FAILED_SEARCHES; `retry_in` = seconds until trying again makes sense."""
     with _BLOCK_LOCK:
         if answered:
             if EBAY_BLOCK["since"] is not None:
                 print(f"eBay is answering searches again (refused since {EBAY_BLOCK['since']:%Y-%m-%d %H:%M} "
                       "UTC): scanning resumes.")
-            EBAY_BLOCK.update(fails=0, since=None)
+            EBAY_BLOCK.update(fails=0, since=None, reason=None, detail="")
             return
         EBAY_BLOCK["fails"] += 1
-        if EBAY_BLOCK["since"] is None and EBAY_BLOCK["fails"] >= BLOCK_AFTER_FAILED_SEARCHES:
+        opened = EBAY_BLOCK["since"] is None
+        if opened and not reason and EBAY_BLOCK["fails"] < BLOCK_AFTER_FAILED_SEARCHES:
+            return
+        if opened:
             EBAY_BLOCK["since"] = datetime.now(timezone.utc)
-            EBAY_BLOCK["next_probe"] = time.monotonic() + BLOCK_PROBE_SECONDS
-            print(f"eBay refused {EBAY_BLOCK['fails']} searches in a row (every attempt): pausing searches, "
-                  f"one probe every {BLOCK_PROBE_SECONDS // 60} min.", file=sys.stderr)
+        EBAY_BLOCK.update(reason=reason, detail=detail)
+        if opened or retry_in is not None:
+            EBAY_BLOCK["next_probe"] = time.monotonic() + (retry_in if retry_in is not None else block_probe_seconds())
+        if opened:
+            why = (f"eBay's API: {detail or reason}" if reason
+                   else f"eBay refused {EBAY_BLOCK['fails']} searches in a row (every attempt)")
+            wait = EBAY_BLOCK["next_probe"] - time.monotonic()
+            print(f"{why}: pausing searches, next try in {wait / 60:.0f} min.", file=sys.stderr)
+
+
+def _parse_utc(text):
+    """An ISO timestamp ('2026-12-23T14:26:08.000Z' too) -> aware UTC datetime, or None."""
+    try:
+        at = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
+def last_answer_at(conn):
+    """When a scan last got listings out of eBay (older databases: the last ping), or None."""
+    row = conn.execute("SELECT MAX(ts) FROM pings").fetchone()
+    return _parse_utc(meta_get(conn, "last_answer_at") or (row[0] if row else None) or "")
+
+
+def _saved_block(conn):
+    try:
+        st = json.loads(meta_get(conn, "ebay_block") or "{}")
+    except ValueError:
+        st = {}
+    return st if isinstance(st, dict) else {}
+
+
+def save_block(conn):
+    """Keep the breaker's state in seen.db for the next segment / run (and the watchdog, which must
+    not treat a parked monitor as a stopped one). Cleared once eBay answers."""
+    if not ebay_blocked():
+        if meta_get(conn, "ebay_block"):
+            meta_set(conn, "ebay_block", "")
+        return
+    if (not _saved_block(conn).get("since") and not api_enabled() and meta_get(conn, "health", "ok") == "down"):
+        # First trip under this code during an outage already announced: it began when eBay last answered.
+        began = last_answer_at(conn)
+        if began and began < EBAY_BLOCK["since"]:
+            EBAY_BLOCK["since"] = began
+            EBAY_BLOCK["next_probe"] = time.monotonic() + block_probe_seconds()
+    wait = max(0.0, EBAY_BLOCK["next_probe"] - time.monotonic())
+    meta_set(conn, "ebay_block", json.dumps({
+        "source": search_source(), "since": EBAY_BLOCK["since"].isoformat(timespec="seconds"),
+        "next_probe_at": (datetime.now(timezone.utc) + timedelta(seconds=wait)).isoformat(timespec="seconds"),
+        "reason": EBAY_BLOCK.get("reason"), "detail": EBAY_BLOCK.get("detail") or "", "parked": block_parked()}))
+
+
+def restore_block(conn, probe_now=False):
+    """Carry on from the breaker state the last segment saved, instead of having eBay refuse another
+    15 searches first. A state saved for the other source (API keys were added or removed since)
+    doesn't apply. probe_now: a person started this run, so check at once."""
+    st = _saved_block(conn)
+    since = _parse_utc(st.get("since") or "")
+    if not since or st.get("source") != search_source():
+        return
+    due = _parse_utc(st.get("next_probe_at") or "")
+    wait = (due - datetime.now(timezone.utc)).total_seconds() if due and not probe_now else 0.0
+    EBAY_BLOCK.update(fails=BLOCK_AFTER_FAILED_SEARCHES, since=since, reason=st.get("reason"),
+                      detail=st.get("detail") or "", next_probe=time.monotonic() + max(0.0, wait))
+    print(f"searches paused since {since:%Y-%m-%d %H:%M} UTC ({EBAY_BLOCK['detail'] or 'eBay refuses them'}); "
+          + (f"next check in {wait / 60:.0f} min." if wait > 0 else "checking whether eBay answers now."))
+
+
+# ---------------------------------------------------------------------------
+# eBay's official Browse API (replaces the website searches once API keys are set)
+# ---------------------------------------------------------------------------
+# The supported way to search eBay from a program (item_summary/search, contract v1.20.4): free
+# developer keys, 5,000 searches a day by default, up to 200 results each, exact listing times.
+# With EBAY_CLIENT_ID and EBAY_CLIENT_SECRET both set (GitHub secrets in the cloud deploy), every
+# search goes through it, the website is never requested, and config "api" replaces the website
+# cadence, which was built around retried 403s rather than a daily quota.
+API_ROOT = "https://api.ebay.com"
+API_TOKEN_URL = API_ROOT + "/identity/v1/oauth2/token"
+API_SEARCH_URL = API_ROOT + "/buy/browse/v1/item_summary/search"
+API_LIMITS_URL = API_ROOT + "/developer/analytics/v1_beta/rate_limit/"
+API_SCOPE = "https://api.ebay.com/oauth/api_scope"
+API_PAGE = 200             # the most one search returns (it costs one call at any size)
+API_QUERY_CHARS = 100      # eBay silently cuts a longer query
+API_BUDGET_SHARE = 0.95    # of the daily quota: the rest covers retries and runs started by hand
+API_MAX_PACE = 50.0
+# Settings for API mode; config "api" overrides them. A day's use: 4 sweeps x 720 + 8 price bands
+# x 48 + 87 searches x ~14 full passes = ~4,500 calls.
+API_DEFAULTS = {"poll_interval_seconds": 6300, "priority_interval_seconds": 0, "sweep_interval_seconds": 120,
+                "sweep_priority_interval_seconds": 120, "price_band_interval_seconds": 1800,
+                "min_request_interval_seconds": 0.5, "scan_workers": 1, "daily_calls": 5000}
+# used / limit / reset: today's quota. pace (>= 1): how far the intervals are stretched to make it
+# last. last_full: when a full pass last finished (kept across segments: each costs ~90 calls).
+API = {"token": None, "expires": 0.0, "limit": API_DEFAULTS["daily_calls"], "used": 0, "reset": None,
+       "pace": 1.0, "last_full": None, "warned": set()}
+_API_SESSION = None
+_COUNTRIES = {"US": "United States", "CA": "Canada", "MX": "Mexico", "JP": "Japan", "GB": "United Kingdom",
+              "AU": "Australia", "DE": "Germany", "FR": "France", "IT": "Italy", "ES": "Spain", "KR": "South Korea",
+              "CN": "China", "HK": "Hong Kong", "TW": "Taiwan", "SG": "Singapore"}
+
+
+class EbayApiError(Exception):
+    """One API search failed (server error, bad request); the others may still work."""
+
+
+class _ApiRefused(Exception):
+    """The API turned us down for a reason that holds for every search (see _block_note)."""
+
+    def __init__(self, reason, detail="", retry_in=None):
+        super().__init__(f"{reason}: {detail}")
+        self.reason, self.detail, self.retry_in = reason, detail, retry_in
+
+
+def api_keys():
+    """(client id, client secret) from the environment, or None unless both are set."""
+    cid, secret = (os.environ.get(k, "").strip() for k in ("EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET"))
+    return (cid, secret) if cid and secret else None
+
+
+def api_enabled() -> bool:
+    return api_keys() is not None
+
+
+def search_source() -> str:
+    return "api" if api_enabled() else "web"
+
+
+def effective_config(cfg):
+    """The settings in force: in API mode, API_DEFAULTS and config "api" replace the website cadence."""
+    if not api_enabled():
+        return cfg
+    own = cfg.get("api") if isinstance(cfg.get("api"), dict) else {}
+    return {**cfg, **API_DEFAULTS, **{k: v for k, v in own.items() if k in API_DEFAULTS and not _bad_number(v)}}
+
+
+def _api_session():
+    # Its own plain session: none of the website session's headers or cookies belong here.
+    global _API_SESSION
+    if _API_SESSION is None:
+        _API_SESSION = requests.Session()
+    return _API_SESSION
+
+
+def _api_error(resp):
+    """eBay's own id and message for a failed call (never anything we sent), for logs and notices."""
+    try:
+        d = resp.json()
+    except ValueError:
+        return ""
+    if not isinstance(d, dict):
+        return ""
+    e = (d.get("errors") or [{}])[0]
+    bits = (e.get("errorId") or d.get("error"), e.get("longMessage") or e.get("message") or d.get("error_description"))
+    return " ".join(str(b) for b in bits if b)[:200]
+
+
+def _api_token():
+    """The application token (client-credentials grant, valid 2 h), minted when needed."""
+    if API["token"] and time.monotonic() < API["expires"]:
+        return API["token"]
+    r = _api_session().post(API_TOKEN_URL, auth=api_keys(), timeout=20,
+                            data={"grant_type": "client_credentials", "scope": API_SCOPE})
+    if r.status_code in (400, 401, 403):
+        raise _ApiRefused("keys", f"HTTP {r.status_code} {_api_error(r)}".strip())
+    r.raise_for_status()
+    d = r.json()
+    API.update(token=d["access_token"], expires=time.monotonic() + max(60, int(d.get("expires_in") or 7200) - 300))
+    return API["token"]
+
+
+def _api_get(url, params, timeout=25):
+    """One authorised GET. A token eBay stopped accepting is replaced once."""
+    for attempt in (1, 2):
+        r = _api_session().get(url, params=params, timeout=timeout, headers={
+            "Authorization": f"Bearer {_api_token()}", "Accept": "application/json",
+            "X-EBAY-C-MARKETPLACE-ID": "EBAY_US",
+            "X-EBAY-C-ENDUSERCTX": "contextualLocation=country%3DUS"})   # prices/shipping for a US buyer
+        if r.status_code != 401 or attempt == 2:
+            return r
+        API["token"] = None
+
+
+def _api_next_reset(now=None):
+    """The next midnight US Pacific, when eBay's daily call counts start over (aware UTC)."""
+    utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(tzinfo=None)
+    local = utc + _pacific_utcoffset(utc - timedelta(hours=8))
+    midnight = datetime(local.year, local.month, local.day) + timedelta(days=1)
+    return (midnight - _pacific_utcoffset(midnight)).replace(tzinfo=timezone.utc)
+
+
+def _api_read_quota():
+    """(limit, remaining, reset) of today's search quota from eBay's Analytics API, or None."""
+    r = _api_get(API_LIMITS_URL, {"api_context": "buy", "api_name": "browse"}, timeout=20)
+    if r.status_code != 200:
+        return None
+    best = None
+    for api in r.json().get("rateLimits") or []:
+        for res in api.get("resources") or []:
+            if "bulk" in (res.get("name") or "").lower():
+                continue                      # getItems has a daily quota of its own
+            for rate in res.get("rates") or []:
+                if int(rate.get("timeWindow") or 0) < 86400 or not int(rate.get("limit") or 0):
+                    continue
+                row = (int(rate["limit"]), int(rate.get("remaining") or 0), _parse_utc(rate.get("reset") or ""))
+                if best is None or row[1] < best[1]:
+                    best = row
+    return best
+
+
+def api_sync_quota(conn, cfg):
+    """Start a segment from today's real quota: eBay's own numbers, or (when they can't be read) the
+    configured limit and the count the last scan saved."""
+    limit, used, reset = int(cfg.get("daily_calls") or API_DEFAULTS["daily_calls"]), 0, _api_next_reset()
+    try:
+        saved = json.loads(meta_get(conn, "api_usage") or "{}")
+        API["last_full"] = _parse_utc(saved.get("last_full") or "")
+        if _parse_utc(saved.get("reset") or "") == reset:
+            used = int(saved.get("used") or 0)
+    except (ValueError, TypeError, AttributeError):
+        pass
+    try:
+        quota = _api_read_quota()
+    except (_ApiRefused, requests.RequestException, ValueError, KeyError, TypeError, AttributeError) as e:
+        quota = None                          # the first search reports what is wrong
+        print(f"could not read the API quota ({type(e).__name__}); assuming {limit:,} calls a day.", file=sys.stderr)
+    if quota:
+        limit, used, reset = quota[0], max(used, quota[0] - quota[1]), quota[2] or reset
+    API.update(limit=limit, used=used, reset=reset)
+    print(f"searching through eBay's official API: {used:,} of {limit:,} calls used today "
+          f"(resets {reset:%Y-%m-%d %H:%M} UTC).")
+
+
+def _api_spend():
+    now = datetime.now(timezone.utc)
+    if API["reset"] is None or now >= API["reset"]:
+        API.update(used=0, reset=_api_next_reset(now))
+    API["used"] += 1
+
+
+def full_pass_searches(cfg):
+    """Searches one full pass makes (every watch's own window)."""
+    cap = cfg.get("max_queries_per_watch")
+    return sum(len(query_window(watch_queries(w), watch_max_queries(w, cap), 0))
+               for w in (cfg.get("watches") or []) if isinstance(w, dict))
+
+
+def api_calls_left():
+    """Calls the monitor may still spend before the quota resets."""
+    if API["reset"] is not None and datetime.now(timezone.utc) >= API["reset"]:
+        return API["limit"] * API_BUDGET_SHARE
+    return API["limit"] * API_BUDGET_SHARE - API["used"]
+
+
+def set_api_pace(cfg, tasks=None):
+    """Stretch the configured intervals (never shorten them) so the calls left today last until the
+    quota resets, instead of the monitor going dark in the evening."""
+    if not api_enabled():
+        API["pace"] = 1.0
+        return
+    tasks = tasks or scan_tasks(cfg)
+    now = datetime.now(timezone.utc)
+    reset = API["reset"] if API["reset"] and API["reset"] > now else _api_next_reset(now)
+    per_second = (sum(1.0 / t["every"] for t in tasks if t["every"] > 0)
+                  + full_pass_searches(cfg) / max(60.0, float(cfg.get("poll_interval_seconds") or 0)))
+    left = api_calls_left()
+    need = per_second * (reset - now).total_seconds()
+    API["pace"] = min(API_MAX_PACE, max(1.0, need / left)) if left > 0 else API_MAX_PACE
+
+
+def api_search_params(query, worldwide=False, params=None):
+    """A website search (build_search_url's parameters) as Browse API parameters. Same query
+    syntax: words are ANDed, "(a,b,c)" is an OR group."""
+    p = params or {}
+    # Without this filter eBay returns fixed-price listings only.
+    filters = ["buyingOptions:{FIXED_PRICE}" if p.get("LH_BIN") == "1" else "buyingOptions:{FIXED_PRICE|AUCTION}",
+               "itemLocationRegion:" + ("WORLDWIDE" if worldwide else "NORTH_AMERICA")]
+    lo, hi = p.get("_udlo"), p.get("_udhi")
+    if lo or hi:
+        filters += [f"price:[{lo or ''}{'..' + hi if hi else ''}]", "priceCurrency:USD"]
+    return {"q": query[:API_QUERY_CHARS], "limit": str(API_PAGE), "filter": ",".join(filters),
+            "sort": "price" if p.get("_sop") == "15" else "newlyListed"}
+
+
+def _api_listing(it, domain):
+    """One ItemSummary as the dict the website parser returns, or None if it can't be used."""
+    parts = str(it.get("itemId") or "").split("|")       # "v1|<listing number>|<variation>"
+    item_id = str(it.get("legacyItemId") or (parts[1] if len(parts) > 1 else ""))
+    title = clean_title(html.unescape(it.get("title") or ""))
+    if not item_id.isdigit() or not title:
+        return None
+    options = set(it.get("buyingOptions") or ())
+    auction = "AUCTION" in options
+
+    def amount(money):
+        try:
+            return float((money or {}).get("value")), (money or {}).get("currency") or "USD"
+        except (TypeError, ValueError):
+            return None, None
+    price, currency = amount((it.get("currentBidPrice") if auction else None) or it.get("price"))
+    price_str = "N/A" if price is None else f"${price:,.2f}" if currency == "USD" else f"{currency} {price:,.2f}"
+    if price is not None and (it.get("itemGroupType") or it.get("itemGroupHref")):
+        price_str += f" {MULTI_OPTION}"        # another variation's price, maybe: never a target hit
+    bids = None
+    if auction:                                # (also an auction with Buy It Now: the website shows "0 bids")
+        n = int(it.get("bidCount") or 0)
+        bids = f"{n} bid" + ("" if n == 1 else "s")
+    ship = [c for c, cur in (amount(o.get("shippingCost")) for o in it.get("shippingOptions") or ()) if cur == "USD"]
+    pics = [it.get("image") or {}] + list(it.get("thumbnailImages") or ())
+    image = next((x["imageUrl"] for x in pics if str(x.get("imageUrl") or "").startswith("http")), None)
+    country = (it.get("itemLocation") or {}).get("country")
+    return {
+        "item_id": item_id,
+        "title": title,
+        "price_str": price_str,
+        "price_low": price,
+        "currency": currency,
+        "url": f"https://{domain}/itm/{item_id}",
+        "image": re.sub(r"s-l\d+", "s-l500", image) if image else None,
+        "condition": it.get("condition"),
+        "shipping": None if not ship else "Free delivery" if min(ship) == 0 else f"+${min(ship):,.2f} delivery",
+        "bids": bids,
+        "format": (None if "FIXED_PRICE" not in options
+                   else "Buy It Now or Best Offer" if "BEST_OFFER" in options else "Buy It Now"),
+        "location": _COUNTRIES.get(country, country),
+        "sold_date": None,
+        # when THIS listing went up (itemOriginDate stays at the first listing when an item is relisted)
+        "listed_at": _parse_utc(it.get("itemCreationDate") or it.get("itemOriginDate") or ""),
+    }
+
+
+def _api_listings(domain, query, sold=False, worldwide=False, params=None, max_attempts=3):
+    """fetch_listings through the Browse API."""
+    if sold:
+        raise EbayBlocked("eBay's public API has no sold prices (sold lookup skipped)")
+    _block_gate()
+    _fstat("searches")
+    want = api_search_params(query, worldwide=worldwide, params=params)
+    for attempt in range(1, max_attempts + 1):
+        _throttle_request()
+        try:
+            _api_spend()
+            r = _api_get(API_SEARCH_URL, want)
+            if r.status_code == 200:
+                data = r.json()
+                break
+            detail = f"HTTP {r.status_code} {_api_error(r)}".strip()
+            if r.status_code == 429:           # the day's quota, or (calls left) too fast for a moment
+                quota = _api_read_quota()
+                if quota and quota[1] > 0:
+                    raise _ApiRefused("quota", detail, retry_in=120.0)
+                wait = ((quota[2] if quota and quota[2] else _api_next_reset()) - datetime.now(timezone.utc))
+                raise _ApiRefused("quota", detail, retry_in=max(120.0, wait.total_seconds() + 60))
+            if r.status_code in (401, 403):
+                raise _ApiRefused("denied", detail)
+            err = EbayApiError(detail)
+            if r.status_code < 500:            # this search is malformed; the others are fine
+                _fstat("failed")
+                raise err
+        except _ApiRefused as e:
+            if e.reason != "quota" and attempt < max_attempts:   # a hiccup must not stop the monitor
+                time.sleep(2 ** attempt)
+                continue
+            _fstat("failed")
+            _block_note(False, reason=e.reason, detail=e.detail, retry_in=e.retry_in)
+            raise EbayBlocked(str(e)) from None
+        except (requests.RequestException, ValueError, KeyError) as e:   # network, or a garbled answer
+            err = EbayApiError(f"{type(e).__name__}: {str(e)[:150]}")
+        if attempt == max_attempts:
+            _fstat("failed")
+            _block_note(answered=False)
+            raise err
+        time.sleep(2 ** attempt)
+    _fstat("retry_ok" if attempt > 1 else "ok")
+    _block_note(answered=True)
+    for w in data.get("warnings") or ():       # e.g. a filter eBay ignored: say so, once
+        note = f"{w.get('errorId')} {w.get('message') or w.get('longMessage') or ''}".strip()
+        if note not in API["warned"]:
+            API["warned"].add(note)
+            print(f"eBay API warning on {query[:48]!r}: {note[:200]}", file=sys.stderr)
+    found = {}
+    for it in data.get("itemSummaries") or ():
+        lst = _api_listing(it, domain)
+        if lst:
+            found.setdefault(lst["item_id"], lst)
+    return _page_results(query, list(found.values()))
+
+
+def _page_results(query, listings, sold=False):
+    """One answered search's listings as _Results, counted for the off-query (soft-block) diagnosis."""
+    if not sold and _query_tokens(query) and len(listings) >= _RELEVANCE_MIN_ITEMS:
+        bad = _irrelevant_page(query, listings)
+        with _PAGE_STATS_LOCK:
+            _PAGE_STATS["pages"] += 1
+            _PAGE_STATS["irrelevant"] += bad
+    out = _Results(listings)
+    out.page_ok = True
+    return out
 
 
 def fetch_listings(domain: str, query: str, max_attempts: int = 4, sold: bool = False,
                    worldwide: bool = False, params=None):
-    """Return a list of dicts: {item_id, title, price_str, price_low, url, ...}.
+    """Return a list of dicts: {item_id, title, price_str, price_low, url, ...}, from eBay's
+    official API when its keys are set (api_enabled), else from the website.
 
-    Retries through eBay's 403 and 'Pardon Our Interruption' soft-block pages,
+    Website: retries through eBay's 403 and 'Pardon Our Interruption' soft-block pages,
     re-priming cookies between attempts. sold=True fetches completed sales.
     worldwide=True drops the US-only location filter (for import-only-card watches).
     params adds URL parameters (see build_search_url).
     """
+    if api_enabled():
+        return _api_listings(domain, query, sold=sold, worldwide=worldwide, params=params)
     url = build_search_url(domain, query, sold=sold, worldwide=worldwide, params=params)
-    # Block breaker: while eBay is refusing every search, don't request at all, except one probe
-    # every BLOCK_PROBE_SECONDS. The probe keeps the normal retries: ~45% of first attempts from
-    # a runner draw a random 403 even when eBay is fine, so a single try would miss a recovery
-    # about half the time. Sold lookups (which need a sign-in anyway) are skipped and never take
-    # the probe slot; they never count toward tripping or clearing it either.
-    if ebay_blocked():
-        if sold:
-            raise EbayBlocked("eBay is refusing the monitor's searches (sold lookup skipped)")
-        with _BLOCK_LOCK:
-            if time.monotonic() < EBAY_BLOCK["next_probe"]:
-                raise EbayBlocked("eBay is refusing the monitor's searches (paused; probing every "
-                                  f"{BLOCK_PROBE_SECONDS // 60} min)")
-            EBAY_BLOCK["next_probe"] = time.monotonic() + BLOCK_PROBE_SECONDS
+    _block_gate(sold)
     session = get_session(domain)
 
     html_text = None
@@ -1182,14 +1618,7 @@ def fetch_listings(domain: str, query: str, max_attempts: int = 4, sold: bool = 
             "sold_date": _parse_sold_date(li_text) if sold else None,
             "listed_at": None if sold else _parse_listed_at(li_text),
         })
-    if not sold and _query_tokens(query) and len(listings) >= _RELEVANCE_MIN_ITEMS:
-        bad = _irrelevant_page(query, listings)
-        with _PAGE_STATS_LOCK:
-            _PAGE_STATS["pages"] += 1
-            _PAGE_STATS["irrelevant"] += bad
-    out = _Results(listings)
-    out.page_ok = True
-    return out
+    return _page_results(query, listings, sold)
 
 
 def watch_queries(watch):
@@ -1716,14 +2145,17 @@ def _post_webhook(webhook_url, payload, attempts=4):
         resp.raise_for_status()
 
 
-def send_simple_discord(webhook_url, title, text, color, mention=None):
+def send_simple_discord(webhook_url, title, text, color, mention=None, silent=False):
     """Post a plain (non-listing) embed, e.g. a health/status alert. `mention` (a Discord
-    user id) pings that user — for the notices that need action, not the all-clears."""
+    user id) pings that user — for the notices that need action, not the all-clears.
+    `silent` posts it without any notification (Discord's SUPPRESS_NOTIFICATIONS flag)."""
     payload = {"embeds": [{"title": title, "description": text, "color": color,
                            "timestamp": datetime.now(timezone.utc).isoformat()}]}
     if mention:
         payload["content"] = f"<@{mention}> {title}"
         payload["allowed_mentions"] = {"users": [str(mention)]}
+    if silent:
+        payload["flags"] = 4096
     _post_webhook(webhook_url, payload)
 
 
@@ -2096,7 +2528,8 @@ def scan_tasks(cfg):
         if not any(wmap[n].get("allow_auctions", auctions) for n in names):
             params["LH_BIN"] = "1"      # nothing here alerts on auctions: don't spend slots on them
         tasks.append({"key": "sweep:" + sw["query"], "kind": "sweep", "every": iv, "rank": 0 if prio else 2,
-                      "query": sw["query"], "watches": names, "params": params})
+                      "query": sw["query"], "watches": names, "params": params,
+                      "api_query": sw.get("api_query") or sw["query"]})   # the API's own wording, if set
     if every_b > 0:
         for name, w in wmap.items():
             q = w.get("price_band_query") or (watch_queries(w) or [None])[0]
@@ -2119,9 +2552,14 @@ def scan_tasks(cfg):
     return sorted(tasks, key=lambda t: t["rank"])
 
 
+def task_every(t):
+    """A task's interval in force (API mode stretches it when today's calls run short)."""
+    return t["every"] * API["pace"]
+
+
 def task_due(t, now=None):
     last = TASK_CLOCK.get(t["key"])
-    return last is None or (now if now is not None else time.monotonic()) - last >= t["every"]
+    return last is None or (now if now is not None else time.monotonic()) - last >= task_every(t)
 
 
 def scan_diagnosis(gate_rej, locs, curs):
@@ -2144,10 +2582,105 @@ BL_MAX_BLOCKED = 3
 # edit) instead of pinging old listings as new. Code changes used to slip past flt_sig entirely.
 MATCHER_VERSION = "2026-11-07"
 
+# After a gap this long without any listings from eBay (a block, a stopped monitor), whatever was
+# posted meanwhile is a backlog, not news: ~150 pings a day x the length of the gap, all at once.
+RESUME_GAP_HOURS = 24
+
+
+def resume_mark(conn, now=None):
+    """The end of the last period eBay answered in, once followed by a gap over RESUME_GAP_HOURS
+    ('' if there never was one). Part of every watch's rules signature, so a new mark makes each
+    watch record that backlog silently, exactly as after a rules edit: a listing posted minutes
+    ago still pings, and so do up to 3 per watch that sit under a price target (new ones and
+    known ones cut meanwhile alike)."""
+    last = last_answer_at(conn)
+    if last and (now or datetime.now(timezone.utc)) - last > timedelta(hours=RESUME_GAP_HOURS):
+        mark = last.isoformat(timespec="seconds")
+        if meta_get(conn, "resume_mark") != mark:
+            meta_set(conn, "resume_mark", mark)
+    return meta_get(conn, "resume_mark", "") or ""
+
+
 # Bump when the asking/sold REFERENCE definition changes (v2: played copies excluded, pool
 # limited to the alertable region): the next full scan re-baselines already-seen listings'
 # below-flags silently, so a shifted reference can't ping a batch of old listings at once.
 ASK_BASELINE_VERSION = "2"
+
+
+def _sig_marks(sig):
+    """The sig_marks inside a stored rules signature (see scan_once), {} if it has none."""
+    try:
+        return next((x for x in json.loads(sig) if isinstance(x, dict)), {})
+    except (TypeError, ValueError):
+        return {}
+
+
+def block_notice(final=False):
+    """(title, text) of the Discord notice about the open breaker. `final`: the last message about
+    an outage that was already announced."""
+    reason, detail = EBAY_BLOCK.get("reason"), EBAY_BLOCK.get("detail") or "no details given"
+    repo = os.environ.get("GITHUB_REPOSITORY")
+    guide = f"https://github.com/{repo}#official-ebay-api" if repo else 'README, "Official eBay API"'
+    title = "⚠️ eBay monitor health"
+    if reason == "keys":
+        return title, (f"eBay rejected the API keys ({detail}), so no search can run and no alerts can fire. Check the "
+                       "EBAY_CLIENT_ID and EBAY_CLIENT_SECRET secrets: they must be the Production App ID and Cert "
+                       f"ID of an active keyset. Then start a run by hand and it tries again at once. Steps: {guide}")
+    if reason == "denied":
+        return title, (f"eBay accepted the API keys but refused the search ({detail}), so no alerts can fire. The "
+                       "keyset may not be allowed to use the Browse API yet; eBay's developer support can say what "
+                       f"it needs. The monitor tries again a few times a day. Steps: {guide}")
+    if api_enabled():
+        return title, (f"eBay's API failed {EBAY_BLOCK['fails']} searches in a row on every try, so no alerts can "
+                       "fire. The monitor keeps checking and posts here once when it works again.")
+    if final:
+        since = EBAY_BLOCK["since"]
+        return "⏸️ eBay monitor paused", (
+            f"eBay has refused every search since {since:%b} {since.day}. That is its bot protection, not a fault in "
+            "the monitor, and no alerts can fire until it ends. The daily reminder stops here: the monitor checks a "
+            f"few times a day and posts once when eBay answers again.\n\nTo get alerts back sooner, add free eBay "
+            f"API keys: {guide}")
+    return title, (f"eBay is refusing the monitor's searches: {EBAY_BLOCK['fails']} in a row were refused on every try "
+                   "(HTTP 403 or a bot-check page). That is eBay's bot protection, not a page-layout change, so no "
+                   f"alerts can fire until it ends. The monitor checks every {BLOCK_PROBE_SECONDS // 60} min for "
+                   f"{BLOCK_PARK_HOURS} h, then a few times a day, and posts here once when eBay answers again. The "
+                   f"lasting fix is eBay's official API: {guide}")
+
+
+def announce_block(conn, cfg, webhook):
+    """Tell Discord, once, that eBay refuses every search. Nothing in the monitor can end that, so it
+    isn't repeated daily like another DOWN (six weeks of @mentions said nothing new): the next message
+    is the recovery. Said again only when the reason changes, e.g. from the website's bot protection
+    to rejected API keys. An outage already announced as something else, or by code that still
+    repeated it, gets one last silent message."""
+    reason = EBAY_BLOCK.get("reason")
+    if reason == "quota":
+        _notify_quota(conn, webhook)
+        return
+    kind = search_source() + (f":{reason}" if reason else "")
+    down = meta_get(conn, "health", "ok") == "down"
+    if down and meta_get(conn, "block_notice") == kind:
+        return
+    now = datetime.now(timezone.utc)
+    if down:
+        loud = api_enabled()
+    else:       # eBay answering one search and refusing the next must not @mention every time
+        last = _parse_utc(meta_get(conn, "health_notice_at") or "")
+        loud = reason is not None or not last or now - last >= timedelta(hours=HEALTH_REMIND_HOURS)
+    title, msg = block_notice(final=down)
+    print(f"HEALTH DOWN ({kind}{'' if loud else ', silent notice'}): {msg}", file=sys.stderr)
+    if webhook and not webhook.startswith("PASTE_"):
+        try:
+            send_simple_discord(webhook, title, msg, 0xB71C1C if loud else 0x607D8B,
+                                mention=cfg.get("notify_user") if loud else None, silent=not loud)
+        except Exception as e:
+            print(f"health alert error: {e}", file=sys.stderr)
+            return                       # nothing recorded: the next pass says it
+    if not down:
+        meta_set(conn, "health", "down")
+        meta_set(conn, "health_down_at", now.isoformat(timespec="seconds"))
+    meta_set(conn, "health_notice_at", now.isoformat(timespec="seconds"))
+    meta_set(conn, "block_notice", kind)
 
 
 def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, full_scan=True,
@@ -2179,6 +2712,14 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
     cfg_regions.discard(None)
     cfg_allow_unknown_region = bool(cfg.get("allow_unknown_region", False))
     prune_days = int(cfg.get("prune_days", 30))
+    # What the rules signature carries besides the rules: a long gap, and where the listings come
+    # from (the API's results aren't the website's). Either one changing is a silent re-baseline.
+    sig_marks = {}
+    if not dry_run:
+        if resume_mark(conn):
+            sig_marks["resume"] = resume_mark(conn)
+        if api_enabled():
+            sig_marks["source"] = "api"
     # One-time migration: every existing row was stored with below_alerted=0 back when
     # no price reference existed. The moment a reference becomes available, hundreds of
     # already-seen listings would cross "below" at once and flood Discord. On the first
@@ -2218,6 +2759,7 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
     # own-query runs right after it @mentioned listings that had sat under target for weeks.)
     pass_seeding = set()
     pass_backlog = Counter()   # under-target backlog pings per watch this pass (capped at 3)
+    pass_resumed = set()       # watches that recorded a long gap's backlog this pass
     gate_rej = Counter()    # per-gate rejection counts (diagnostics)
     scan_locs = Counter()   # raw "Located in" values seen this pass
     scan_curs = Counter()   # price currencies seen this pass
@@ -2267,6 +2809,8 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
     tasks = scan_tasks(cfg) if (stream and not dry_run and not reseed and (full_scan or tasks_only)) else []
     by_name = {w.get("name"): (i, w) for i, w in enumerate(watches) if isinstance(w, dict)}
     task_runs = Counter()
+    empty_sweeps = set()    # sweeps whose page was real but held no listing at all
+    set_api_pace(cfg, tasks)
     pass_latency = []       # seconds from eBay's listing time to our ping, per new-listing alert
 
     def _fetch(watch, wrot):
@@ -2422,10 +2966,15 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             # opting played copies back in makes old ones match: re-baseline (absent = default)
             + ([] if exclude_played else ["keep_played"])
             # ...and so does a matcher CODE change (MATCHER_VERSION)
-            + [MATCHER_VERSION],
+            + [MATCHER_VERSION]
+            + ([sig_marks] if sig_marks else []),
             sort_keys=True, default=str)
         _flt_prev = meta_get(conn, flt_key)
         filters_changed = _flt_prev is not None and _flt_prev != flt_sig
+        # The sig_marks differ: this watch resumes after a long gap / through the API.
+        resumed = filters_changed and _sig_marks(_flt_prev) != sig_marks
+        if resumed and listings:
+            pass_resumed.add(name)
         # A one-time re-baseline (rules edit / ask-ref version / CGC) is only complete once
         # EVERY query has run under it, and one pass sees only its window (rotation) minus failed
         # queries. Re-open the per-query baseline: each query's next real run seeds its own backlog.
@@ -2443,7 +2992,7 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
         # Sold wins when available; asking is the fallback and is labelled as such
         # everywhere (alerts say "below asking", not "below market").
         market_prices = get_market_prices(conn, domain, watch, wanted, allow_write=not dry_run,
-                                          allow_fetch=full_scan and task is None)
+                                          allow_fetch=full_scan and task is None and not api_enabled())
         # The asking reference's comparable set = listings that could themselves alert:
         # eBay appends an international-sellers block after the LH_PrefLoc US results, and
         # those item-only asks (region-gated out below) dragged the p25 down or fabricated
@@ -2612,6 +3161,8 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                 # same, unchanged price @mentioned again.
                 new_pa = (1 if pa_rule else 0) if pa_cur is not None else prior_pa
                 pa_cross = bool(pa_rule and not prior_pa and not pa_bl)
+                if pa_cross and resumed and pass_backlog[name] >= 3:
+                    pa_cross = False       # cut during a long gap, past the cap: just record it (below)
                 if pa_cross:
                     thr = pa_rule["below"]
                     sent_ok = True
@@ -2630,6 +3181,7 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                         else:
                             print(f"[{ts}] [{name}] price target: {cur_str} < {_fmt_price(thr)} {lst['url']}")
                             pa_count += 1
+                            pass_backlog[name] += resumed
                             _log_ping("target_cut", lst, grade)
                     if not sent_ok:
                         continue   # retry next pass; persist nothing
@@ -2662,8 +3214,10 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                 # query, a reordered/new phrasing): the price moved while the listing was out
                 # of view. Re-baseline it silently instead of a burst of stale drop / below-
                 # market pings (a price-TARGET crossing, handled above, still pings).
+                # (After a long gap the below flag is set whatever the reference says: it is as
+                # old as the gap until this watch's own searches have run.)
                 if seed_q and lst.get("_q") and lst["_q"] <= seed_q:
-                    nb = 1 if (below or ref_below) else 0
+                    nb = 1 if (below or ref_below or resumed) else 0
                     if cur != ref_price or nb != (ref_below or 0):   # record the below flag
                         price_updates.append((cur, cur_str, nb, item_id))   # flag silently even when
                         seen_prices[item_id] = (cur, cur_str, nb)           # the price is unchanged
@@ -2703,9 +3257,10 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                     # moved under it (a sweep judged it against the stored reference, this pass
                     # against a fresh one), and a second ping for an unchanged price minutes later
                     # is noise (3 such pairs 11-08..11-09, all <20 min apart). Record it silently.
-                    if ask_bl or (cur == ref_price and _pinged_new_within(conn, name, item_id, 3600)):
-                        # First scan with a reference available — record the state,
-                        # don't alert. Genuine future crossings still fire normally.
+                    if ask_bl or resumed or (cur == ref_price and _pinged_new_within(conn, name, item_id, 3600)):
+                        # First scan with a reference available (or with a current one, after a
+                        # long gap) — record the state, don't alert. Genuine future crossings
+                        # still fire normally.
                         conn.execute("UPDATE seen SET below_alerted=1, last_seen=? "
                                      "WHERE watch=? AND item_id=?", (today, name, item_id))
                         conn.commit()
@@ -2778,9 +3333,10 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             # ping it (labelled as an older listing) rather than record it as already alerted.
             # Capped, so a reworked rule can't flood. (A watch's very first run stays silent.)
             # (Per PASS, not per run: a sweep, a band and the own queries each surfacing 3 used to
-            # give 9. Never for a band's own first run: its whole page is under target by design.)
+            # give 9. Never for a band's own first run: its whole page is under target by design,
+            # and the owner knows that market. After a long gap they don't, so there a band counts.)
             if (backlog and pa_mention and not seeding and pass_backlog[name] < 3
-                    and not (task is not None and task["kind"] == "band")):
+                    and (resumed or not (task is not None and task["kind"] == "band"))):
                 backlog = False
                 pass_backlog[name] += 1
             if seeding or backlog:
@@ -2789,7 +3345,7 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                 # a backlog listing that only matches because the watch's rules just changed,
                 # OR one surfaced only by a query this watch has never run.
                 to_seed.append((name, item_id, grade, now_iso, cur, cur_str, today,
-                                1 if below else 0, pa_hit))
+                                1 if (below or resumed) else 0, pa_hit))
                 continue
             if not webhook or webhook.startswith("PASTE_"):
                 print(f"[{ts}] [{name}] NEW {GRADE_LABELS[grade]} {cur_str}"
@@ -2936,10 +3492,13 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
         TASK_CLOCK[t["key"]] = time.monotonic()
         task_runs[t["kind"]] += 1
         try:
-            res = fetch_listings(domain, t["query"], params=t["params"])
+            query = t.get("api_query", t["query"]) if api_enabled() else t["query"]
+            res = fetch_listings(domain, query, params=t["params"])
             # eBay pads thin results with "fewer words" near-misses, so a real sweep / band page
             # can be mostly padding: only a page with (almost) nothing on-topic is a soft-block.
-            ok = bool(getattr(res, "page_ok", False)) and not _irrelevant_page(t["query"], res, min_frac=0.05)
+            ok = bool(getattr(res, "page_ok", False)) and not _irrelevant_page(query, res, min_frac=0.05)
+            if ok and not res and t["kind"] == "sweep":
+                empty_sweeps.add(query)        # hundreds of listings match each: its wording isn't understood
         except EbayBlocked:
             res, ok = [], False                    # skipped while eBay refuses every search (quietly)
         except Exception as e:
@@ -2962,8 +3521,9 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             task_runs[t["kind"] + "_failed"] += 1
         # The interval counts from the end. A sweep whose search failed (the 403s outlasted every
         # retry: ~7% of searches) is due again SWEEP_RETRY_SECONDS later instead: waiting a whole
-        # interval held that group's new listings back by another cycle (~45 s).
-        retry = not ok and t["kind"] == "sweep"
+        # interval held that group's new listings back by another cycle (~45 s). (Not in API mode:
+        # a failure there is no coin flip, and every try costs one of the day's calls.)
+        retry = not ok and t["kind"] == "sweep" and not api_enabled()
         TASK_CLOCK[t["key"]] = time.monotonic() - (max(0.0, t["every"] - SWEEP_RETRY_SECONDS) if retry else 0.0)
 
     def _run_due_tasks(limit=None):
@@ -3051,6 +3611,23 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
         for key, value, usable in pending_bl:
             if total_matched > 0 or (len(watches) < 2 and usable and not degraded):
                 meta_set(conn, key, value)
+    if not dry_run:
+        save_block(conn)
+        if api_enabled() and API["reset"]:
+            if full_scan and not ebay_blocked():
+                API["last_full"] = datetime.now(timezone.utc)
+            meta_set(conn, "api_usage", json.dumps({
+                "reset": API["reset"].isoformat(), "used": API["used"], "limit": API["limit"],
+                "last_full": API["last_full"].isoformat(timespec="seconds") if API["last_full"] else None}))
+        _answered = datetime.now(timezone.utc)
+        _prev_answer = last_answer_at(conn)
+        if total_scraped and (not _prev_answer or _answered - _prev_answer > timedelta(minutes=10)
+                              or not meta_get(conn, "last_answer_at")):
+            meta_set(conn, "last_answer_at", _answered.isoformat(timespec="seconds"))
+        if ebay_blocked() and not reseed:
+            announce_block(conn, cfg, webhook)
+    if empty_sweeps:
+        print(f"[{ts}] group search(es) that returned nothing at all: {sorted(empty_sweeps)}", file=sys.stderr)
     with _FETCH_STATS_LOCK:
         fstats = dict(_FETCH_STATS)
     # The pace reacts to whole passes (a tasks-only scan is 1-3 searches: too small a sample).
@@ -3069,7 +3646,10 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                  if task_runs else "")
               + (f"; listed->pinged median {lat[len(lat) // 2] / 60:.1f} min, max {lat[-1] / 60:.1f} min "
                  f"over {len(lat)} alert(s)" if lat else "")
-              + (f"; request pace x{new_pace:.2f} (was x{old_pace:.2f})" if new_pace != old_pace else ""))
+              + (f"; request pace x{new_pace:.2f} (was x{old_pace:.2f})" if new_pace != old_pace else "")
+              + (f"; API calls today {API['used']:,} of {API['limit']:,}"
+                 + (f", intervals x{API['pace']:.1f} to make them last" if API["pace"] > 1.05 else "")
+                 if api_enabled() else ""))
     if not full_scan:
         # Priority sub-scan (fast tier): the per-listing alerts + dedup writes above already
         # happened; skip the WHOLE-scan housekeeping (baseline retirement / prune / market
@@ -3163,7 +3743,8 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                      # (2026-11-09: refused from GitHub and from a home connection alike), so no reroll
                      blocked=ebay_blocked())
 
-    if not dry_run and not reseed and not all_errored:
+    # (While eBay refuses every search, announce_block has said what there is to say.)
+    if not dry_run and not reseed and not all_errored and not ebay_blocked():
         watches = cfg.get("watches", [])
         # Two distinct failure modes:
         #  - scrape_broken: 0 listings scraped at all -> eBay is blocking us or the
@@ -3195,22 +3776,18 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             # rather than re-announcing it at once
             _last_notice = _now
             meta_set(conn, "health_notice_at", _now.isoformat(timespec="seconds"))
-        # Still down a day after the last notice (a long eBay block): say so again, since the first
-        # notice has long scrolled away. The watchdog no longer repeats it while the monitor runs.
+        # Still down a day after the last notice: say so again, since the first notice has long
+        # scrolled away. The watchdog no longer repeats it while the monitor runs.
         remind = (not healthy and prev == "down"
                   and (_now - _last_notice).total_seconds() >= HEALTH_REMIND_HOURS * 3600)
         if not healthy and (prev == "ok" or remind):
-            if ebay_blocked():
-                # (no "since" of its own: each CI segment is a new process that re-trips the breaker,
-                # so its trip time would contradict the reminder's "Still down since")
-                msg = (f"eBay is refusing the monitor's searches: {EBAY_BLOCK['fails']} in a row were refused "
-                       "on every try (HTTP 403 or a bot-check page). That is eBay's bot protection, not a "
-                       f"page-layout change. Searches are paused (one probe every {BLOCK_PROBE_SECONDS // 60} "
-                       "min) and scanning resumes by itself when eBay answers again.")
-            elif scrape_broken and total_scraped:
+            if scrape_broken and total_scraped:
                 msg = (f"eBay served unrelated/degraded results pages for all {_PAGE_STATS['pages']} "
                        f"searches ({total_scraped} off-query listings) — the scraper is likely being "
                        "soft-blocked (not a filter problem).")
+            elif scrape_broken and api_enabled():
+                msg = (f"eBay's API returned no listings for any of the {len(watches)} watch(es): searches are "
+                       "failing or their parameters are no longer accepted (see the log).")
             elif scrape_broken:
                 msg = (f"0 listings scraped across all {len(watches)} watch(es) — eBay may be blocking "
                        "the scraper or changed its page layout.")
@@ -3218,7 +3795,7 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                 msg = (f"{total_scraped} listings scraped but 0 matched any watch across "
                        f"{streak} consecutive scans — a filter, the region filter, or an eBay "
                        "layout change likely broke matching.")
-            if diag and not ebay_blocked():
+            if diag:
                 msg += f" Diagnosis: {diag}."
             if EGRESS.get("country"):
                 msg += f" Runner egress country: {EGRESS['country']}."
@@ -3247,15 +3824,42 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             # 0-scraped DOWN its streak restarts at 1, which read as healthy and flapped the
             # notices: "recovered", then DOWN again two passes later with a second @mention)
             meta_set(conn, "health", "ok")
-            print(f"[{ts}] HEALTH RECOVERED.")
+            if meta_get(conn, "block_notice"):
+                meta_set(conn, "block_notice", "")
+            back = ("Searches run through eBay's official API now: alerts are back on." if api_enabled()
+                    else "Scraping is working again — alerts resume.")
+            gap = _parse_utc(sig_marks.get("resume") or "")
+            if pass_resumed and gap:
+                back += (f" Listings posted since {gap:%b} {gap.day} were recorded without a ping, except up to 3 "
+                         "per card under a price target.")
+            if empty_sweeps:
+                back += (f" {len(empty_sweeps)} of the fast group searches returned nothing, so their cards are only "
+                         "checked by the slower full passes (see the log).")
+            print(f"[{ts}] HEALTH RECOVERED. {back}")
             if webhook and not webhook.startswith("PASTE_"):
                 try:
-                    send_simple_discord(webhook, "✅ eBay monitor recovered",
-                                        "Scraping is working again — alerts resume.", 0x2E7D32)
+                    send_simple_discord(webhook, "✅ eBay monitor recovered", back, 0x2E7D32)
                 except Exception as e:
                     print(f"health alert error: {e}", file=sys.stderr)
 
     return total_alerts
+
+
+def _notify_quota(conn, webhook):
+    """Say (silently, once per quota day) that today's API calls are used up."""
+    day = _api_next_reset().isoformat()
+    if meta_get(conn, "api_quota_notice") == day:
+        return
+    msg = (f"Today's eBay API calls are used up ({EBAY_BLOCK.get('detail') or 'quota reached'}). Searches resume at "
+           "midnight Pacific; new listings posted until then are picked up afterwards.")
+    print(msg, file=sys.stderr)
+    if webhook and not webhook.startswith("PASTE_"):
+        try:
+            send_simple_discord(webhook, "ℹ️ eBay API quota used up", msg, 0xF39C12, silent=True)
+        except Exception as e:
+            print(f"quota notice error: {e}", file=sys.stderr)
+            return
+    meta_set(conn, "api_quota_notice", day)
 
 
 # Keys the code reads from a watch ('_'-prefixed keys are free-form notes).
@@ -3397,10 +4001,36 @@ def _validate_watch(w, tag, valid_grades, warnings):
             warnings.append(f"{tag}: unrecognized region {r!r} (use US/CA)")
 
 
+def _validate_api(cfg, watches, warnings):
+    """Settings and searches for eBay's official API (used once its keys are set)."""
+    own = cfg.get("api")
+    if own is not None and not isinstance(own, dict):
+        warnings.append("top-level 'api' must be an object (it is ignored)")
+        own = None
+    for k, v in (own or {}).items():
+        if k.startswith("_"):
+            continue
+        if k not in API_DEFAULTS:
+            warnings.append(f"api: unknown key {k!r} is ignored (typo?)")
+        elif _bad_number(v) or v is None or v < 0:
+            warnings.append(f"api: '{k}'={v!r} must be a number >= 0")
+    given = [k for k in ("EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET") if os.environ.get(k, "").strip()]
+    if len(given) == 1:
+        warnings.append(f"only {given[0]} is set: eBay's API needs both keys, so it stays off")
+    searches = [(w.get("name"), q) for w in watches for q in watch_queries(w)]
+    searches += [(w.get("name"), w["price_band_query"]) for w in watches if w.get("price_band_query")]
+    searches += [(f"sweep #{i}", sw.get("api_query") or sw.get("query")) for i, sw in enumerate(cfg.get("sweeps") or [])
+                 if isinstance(sw, dict)]
+    for tag, q in searches:
+        if isinstance(q, str) and len(q) > API_QUERY_CHARS:
+            warnings.append(f"{tag}: search {q[:40]!r}... is {len(q)} characters; eBay's API cuts it at {API_QUERY_CHARS}")
+
+
 def _validate_top(cfg, watches, warnings):
     """Whole-config checks (never raises: they only produce warnings)."""
     watches = [w for w in watches if isinstance(w, dict)]
     try:
+        _validate_api(cfg, watches, warnings)
         mq = cfg.get("max_queries_per_watch")
         if mq and not _bad_number(mq) and int(mq) < 2:
             for w in watches:
@@ -3554,6 +4184,23 @@ def clear_reroll(conn):
         meta_set(conn, "reroll_state", json.dumps({}))
 
 
+def _workflow_output(name, value):
+    """Set an output of the running GitHub Actions step (nothing outside Actions)."""
+    path = os.environ.get("GITHUB_OUTPUT")
+    if path:
+        try:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(f"{name}={value}\n")
+        except OSError as e:
+            print(f"could not set the step output {name}: {e}", file=sys.stderr)
+
+
+def _started_by_hand():
+    """Did a person press "Run workflow"? (The monitor's own requeue runs as github-actions[bot].)"""
+    return (os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+            and not os.environ.get("GITHUB_ACTOR", "").endswith("[bot]"))
+
+
 def main():
     ap = argparse.ArgumentParser(description="eBay -> Discord new listing monitor")
     ap.add_argument("--once", action="store_true", help="single pass then exit")
@@ -3573,7 +4220,7 @@ def main():
     args = ap.parse_args()
 
     enable_file_logging()
-    cfg = load_config()
+    cfg = effective_config(load_config())
     try:
         validate_config(cfg)
     except Exception as e:   # validation is advisory; never let it stop the monitor
@@ -3581,13 +4228,15 @@ def main():
     # A non-object entry (e.g. a mis-pasted string) would crash every scan: ignore it.
     cfg["watches"] = [w for w in (cfg.get("watches") or []) if isinstance(w, dict)]
     conn = db_connect()
+    if api_enabled():
+        api_sync_quota(conn, cfg)
 
     if args.once or args.dry_run or args.reseed:
         scan_once(cfg, conn, dry_run=args.dry_run,
                   notify_existing=args.notify_existing, reseed=args.reseed)
         return
 
-    interval = int(cfg.get("poll_interval_seconds", 300))
+    interval = poll = int(cfg.get("poll_interval_seconds", 300))
     # Fast tier: between full scans, rescan just the priority (price-target) watches every
     # `priority_interval_seconds` so under-target deals ping sooner. 0/absent disables it.
     prio_interval = int(cfg.get("priority_interval_seconds", 0) or 0)
@@ -3598,7 +4247,11 @@ def main():
         # Bounded loop for scheduled/CI use: keep scanning until the budget is spent,
         # then exit cleanly so the caller can persist state. Always runs at least one
         # full pass, and never starts a FULL pass it can't finish inside the window.
-        if args.reroll_exit:
+        # A block outlasts a segment: start from what the last one found. The runner's country only
+        # matters for a search that goes out now, and not to the API.
+        restore_block(conn, probe_now=_started_by_hand())
+        reroll_exit = args.reroll_exit and not api_enabled()
+        if reroll_exit and not (ebay_blocked() and time.monotonic() < EBAY_BLOCK["next_probe"]):
             allowed = {str(c).upper() for c in (cfg.get("egress_countries") or ["US"])}
             EGRESS["country"] = egress_country()
             print(f"runner egress country: {EGRESS['country'] or 'unknown'} (allowed: {sorted(allowed)})")
@@ -3616,6 +4269,13 @@ def main():
         PASS_STOP["at"] = deadline + PASS_OVERRUN_SECONDS
         last_full = None
         last_full_dur = prio_dur = 0.0
+        if (api_enabled() and API["last_full"] and not _started_by_hand()
+                and meta_get(conn, "health", "ok") == "ok"):      # (a DOWN: look at once if it's over)
+            last_full = time.monotonic() - max(0.0, (datetime.now(timezone.utc) - API["last_full"]).total_seconds())
+
+        def full_pass_room():
+            """Seconds a full pass needs before the segment ends (the API's interval is far longer)."""
+            return max(600.0 if api_enabled() else interval, last_full_dur)
         PRIO_CLOCK["at"] = None
         TASK_CLOCK.clear()
         task_list = scan_tasks(cfg)   # sweeps / price bands: run inside full passes, and between them
@@ -3628,14 +4288,21 @@ def main():
             # eBay is refusing every search: nothing can run until the next probe is due. (Without
             # this the loop would spin through passes whose searches are all skipped.)
             if ebay_blocked() and now < EBAY_BLOCK["next_probe"]:
-                if deadline - EBAY_BLOCK["next_probe"] < 15.0:
+                if block_parked() or deadline - EBAY_BLOCK["next_probe"] < 15.0:
+                    if EBAY_BLOCK.get("reason") == "quota":   # it ends at a known time: sit the
+                        time.sleep(max(0.0, deadline - now))   # segment out, not in empty requeues
                     break
                 time.sleep(EBAY_BLOCK["next_probe"] - now)
                 continue
+            set_api_pace(cfg, task_list)
+            interval = poll * API["pace"]
             due_full = last_full is None or (now - last_full) >= interval
             # Only start a full pass that can finish inside the window: the last pass's real
             # duration (minutes, with the priority rounds inside it) can exceed the interval.
-            can_full = last_full is None or (deadline - now) >= max(interval, last_full_dur)
+            can_full = last_full is None or (deadline - now) >= full_pass_room()
+            if due_full and can_full and api_enabled() and api_calls_left() < full_pass_searches(cfg):
+                print("too few API calls left today for a full pass: only the fast searches run.", file=sys.stderr)
+                last_full, due_full = now, False
             due_prio = bool(prio_cfg) and (PRIO_CLOCK["at"] is None or now - PRIO_CLOCK["at"] >= prio_interval)
             due_task = any(task_due(t, now) for t in task_list)
             try:
@@ -3649,7 +4316,7 @@ def main():
                         last_full = time.monotonic(); full_passes += 1
                         last_full_dur = last_full - now
                     clean_fulls += 1
-                    if (args.reroll_exit and LAST_SCAN and not LAST_SCAN.get("errored")
+                    if (reroll_exit and LAST_SCAN and not LAST_SCAN.get("errored")
                             and not LAST_SCAN.get("blocked")):
                         if LAST_SCAN.get("broken"):
                             bad_fulls += 1
@@ -3693,14 +4360,14 @@ def main():
             wake = []
             if last_full is not None:
                 at = max(now, last_full + interval)
-                if deadline - at >= max(interval, last_full_dur):
+                if deadline - at >= full_pass_room():
                     wake.append(at)
             if prio_cfg:
                 at = max(now, (PRIO_CLOCK["at"] or now) + prio_interval)
                 if deadline - at >= max(prio_dur, 30.0):
                     wake.append(at)
             for t in task_list:
-                at = max(now, (TASK_CLOCK.get(t["key"]) or now) + t["every"])
+                at = max(now, (TASK_CLOCK.get(t["key"]) or now) + task_every(t))
                 if deadline - at >= 15.0:
                     wake.append(at)
             if not wake:
@@ -3712,9 +4379,14 @@ def main():
         if len(full_starts) > 1:
             gaps = [b - a for a, b in zip(full_starts, full_starts[1:])]
             print(f"effective full-pass cadence: ~{sum(gaps) / len(gaps):.0f}s start-to-start "
-                  f"(a full pass's duration + poll_interval_seconds={interval}, which counts from its END)")
+                  f"(a full pass's duration + poll_interval_seconds={poll}, which counts from its END)")
         if reroll:
             sys.exit(EXIT_REROLL)
+        if block_parked():
+            _workflow_output("parked", "1")     # monitor.yml: no segment 2, no successor
+            wait = (EBAY_BLOCK["next_probe"] - time.monotonic()) / 3600
+            print(f"parked: eBay has refused every search since {EBAY_BLOCK['since']:%Y-%m-%d}. The first run that "
+                  f"starts more than {max(0.0, wait):.1f} h from now checks again.")
         # Fail the run (so it isn't requeued and the watchdog / GitHub report it) when nothing
         # can alert: Discord rejects the webhook, or every full pass raised.
         if WEBHOOK_DEAD["status"]:

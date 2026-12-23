@@ -47,6 +47,8 @@ jobs:
       - name: Fetch every watch's searches once
         if: ${{ inputs.ab == '0' && inputs.ab_mode != 'fresh' }}
         env:
+          EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}          # both set: through eBay's official API
+          EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
           CORPUS_LIMIT: ${{ inputs.limit }}
           CORPUS_RAW: ${{ inputs.raw }}
           CORPUS_QUERIES: ${{ inputs.queries }}

@@ -9,6 +9,11 @@ name: eBay Listing Monitor
 # push is picked up at the next segment boundary. (Scans are throttled to a smooth,
 # browser-like request rate that backs off by itself when eBay pushes back; see
 # min_request_interval_seconds / poll_interval_seconds / priority_interval_seconds.)
+#
+# PARKED (2026-12-23): once eBay has refused every search for 6 h, a segment ends early and sets
+# the step output parked=1. Then nothing is queued: the cron fires alone start the next checks (a
+# ~1-min run every few hours), and the chain picks up again as soon as eBay answers. README:
+# "Official eBay API" is the way around a block that doesn't end.
 on:
   schedule:
     - cron: "*/5 * * * *"
@@ -60,11 +65,15 @@ jobs:
       # PYTHONUNBUFFERED: lines reach the job log as they're printed (piped stdout is
       # block-buffered: pass summaries showed up ~20 min late, and a cancel lost them).
       # timeout-minutes: a hung request can't hold the job; persist still runs (always()).
+      # EBAY_CLIENT_ID / EBAY_CLIENT_SECRET: optional. With both secrets set, every search goes
+      # through eBay's official API; unset, they are empty and the website is searched.
       - name: Run monitor (segment 1, ~105 min)
         id: seg1
         timeout-minutes: 120
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
+          EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
           PYTHONUNBUFFERED: "1"
         run: |
           rc=0; python ebay_monitor.py --loop-for-minutes 105 --reroll-exit || rc=$?
@@ -86,7 +95,7 @@ jobs:
       # GitHub git outage, must not drop the chain.)
       - name: Queue the next run (early)
         id: early
-        if: ${{ !cancelled() && steps.seg1.outcome == 'success' && steps.seg1.outputs.reroll != '1' }}
+        if: ${{ !cancelled() && steps.seg1.outcome == 'success' && steps.seg1.outputs.reroll != '1' && steps.seg1.outputs.parked != '1' }}
         continue-on-error: true
         timeout-minutes: 3
         env:
@@ -107,10 +116,12 @@ jobs:
       # persist replayed onto the new tip, so this segment runs the newest pushed code/config.
       - name: Run monitor (segment 2, ~105 min)
         id: seg2
-        if: ${{ !cancelled() && steps.seg1.outcome == 'success' && steps.seg1.outputs.reroll != '1' }}
+        if: ${{ !cancelled() && steps.seg1.outcome == 'success' && steps.seg1.outputs.reroll != '1' && steps.seg1.outputs.parked != '1' }}
         timeout-minutes: 120
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
+          EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
           PYTHONUNBUFFERED: "1"
         run: |
           pip install -q -r requirements.txt || echo "::warning::pip install failed; continuing"
@@ -127,10 +138,11 @@ jobs:
       # the concurrency group until this job finishes, then starts on a fresh runner.
       # Queued after a reroll (wrong-country / blocked runner) AND after a normal finish,
       # for continuous coverage, unless the early step above already queued one. Never after
-      # a cancel or a crash (no tight crash loop; the cron and the watchdog retry later). To
-      # STOP the monitor, disable the workflow: a cancel alone lets the queued run start.
+      # a cancel or a crash (no tight crash loop; the cron and the watchdog retry later), nor
+      # while parked (see the top). To STOP the monitor, disable the workflow: a cancel alone
+      # lets the queued run start.
       - name: Queue the next run
-        if: ${{ !cancelled() && steps.early.outputs.queued != '1' && (steps.seg1.outputs.reroll == '1' || steps.seg2.outputs.reroll == '1' || steps.seg2.outcome == 'success') }}
+        if: ${{ !cancelled() && steps.early.outputs.queued != '1' && (steps.seg1.outputs.reroll == '1' || steps.seg2.outputs.reroll == '1' || (steps.seg2.outcome == 'success' && steps.seg2.outputs.parked != '1')) }}
         timeout-minutes: 25
         env:
           GH_TOKEN: ${{ github.token }}
