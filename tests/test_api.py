@@ -7,6 +7,7 @@ real fetch, scan and main() code runs against them, driven by the real steps of 
 network, no real waiting.
 """
 import contextlib
+import functools
 import hashlib
 import importlib.util
 import io
@@ -84,6 +85,7 @@ m.datetime = FakeDatetime
 m.time.monotonic = lambda: 100000.0 + Clock.t
 m.time.sleep = _sleep
 m.enable_file_logging = lambda: None
+m.BeautifulSoup = functools.lru_cache(maxsize=64)(m.BeautifulSoup)     # the fake pages repeat: parse each once
 m.egress_country = lambda *a, **k: "US"
 
 
@@ -463,15 +465,30 @@ restart(search_code=403)
 quiet(F)
 ok("keys without access to the search: named as such, with eBay's words",
    m.EBAY_BLOCK["reason"] == "denied" and "Insufficient permissions" in m.block_notice()[1] and m.block_parked())
-restart(quota=0)
+def use_up():
+    EB.day, EB.used = m._api_next_reset(), EB.quota
+
+
+restart()
+use_up()
 quiet(F)
 _wait = m.EBAY_BLOCK["next_probe"] - m.time.monotonic()
 _reset = (m._api_next_reset() - Clock.now()).total_seconds()
 ok("a used-up daily quota waits for the reset, and never parks",
    m.EBAY_BLOCK["reason"] == "quota" and _reset < _wait <= _reset + 61 and not m.block_parked(), (_wait, _reset))
+restart(search_code=lambda n: 429 if n == 1 else 200)
+check("...429 with calls left (too fast for a moment) is just tried again", (len(quiet(F)), m.ebay_blocked()), (3, False))
 restart(search_code=429)
+_r = [quiet(F) for _i in range(2)]
+ok("...and if it goes on, an ordinary failure: nobody is told the quota is used up",
+   all(isinstance(r, m.EbayApiError) for r in _r) and m.EBAY_BLOCK["reason"] is None and EB.searches == 6)
+restart()
+use_up()
+m.API.update(used=5000, reset=m._api_next_reset())
+_rq, m._api_read_quota = m._api_read_quota, lambda: None
 quiet(F)
-ok("...429 with calls left (too fast for a moment) waits 2 min", m.EBAY_BLOCK["next_probe"] - m.time.monotonic() <= 120)
+m._api_read_quota = _rq
+ok("...the monitor's own count decides when eBay's can't be read", m.EBAY_BLOCK["reason"] == "quota")
 
 print("== the daily quota ==")
 _winter, _summer = datetime(2026, 12, 23, 18, tzinfo=timezone.utc), datetime(2027, 7, 1, 6, 59, tzinfo=timezone.utc)
@@ -520,7 +537,7 @@ ok("...the log shows the count", re.search(r"API calls today [\d,]+ of 2,000, in
 print("== a long block: said once, parked, and few requests ==")
 keys(False)
 T = ["espeon neo {}".format(x) for x in ("holo", "1/75", "discovery", "rare", "psa", "english")]
-CFG = {"poll_interval_seconds": 0, "min_request_interval_seconds": 2.0, "notify_user": "42", "price_drop_pct": 5,
+CFG = {"poll_interval_seconds": 0, "min_request_interval_seconds": 5.0, "notify_user": "42", "price_drop_pct": 5,
        "watches": [{"name": n, "queries": [t.replace("espeon", n.lower()) for t in T], "require": [n.lower()],
                     "grades": ["ungraded", "psa10"], "language": "any",
                     "price_alerts": [{"grade": "psa10", "below": 500, "mention": "42"}]} for n in ("Espeon", "Lugia", "Umbreon")],
@@ -682,14 +699,13 @@ Clock.t += 3600
 segment(CFG, minutes=10)
 check("...and it comes back by itself", (len(POSTS), POSTS[-1]["title"][:1]), (2, "✅"))
 POSTS.clear()
-EB.quota = 0
+use_up()
 code, out, log = segment(CFG)
 ok("a used-up quota: one silent note, the chain stays", len(POSTS) == 1 and POSTS[0]["silent"] and "API calls are used up" in POSTS[0]["text"]
    and not out and code == 0, POSTS)
 _left = Clock.t
 segment(CFG)
 ok("...the next segment waits it out instead of spinning", Clock.t - _left > 100 * 60 and len(POSTS) == 1)
-EB.quota = 5000
 keys(False)
 
 print("== notices as Discord gets them ==")

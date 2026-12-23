@@ -1425,16 +1425,16 @@ def _api_listings(domain, query, sold=False, worldwide=False, params=None, max_a
                 data = r.json()
                 break
             detail = f"HTTP {r.status_code} {_api_error(r)}".strip()
-            if r.status_code == 429:           # the day's quota, or (calls left) too fast for a moment
+            if r.status_code == 429:
                 quota = _api_read_quota()
-                if quota and quota[1] > 0:
-                    raise _ApiRefused("quota", detail, retry_in=120.0)
-                wait = ((quota[2] if quota and quota[2] else _api_next_reset()) - datetime.now(timezone.utc))
-                raise _ApiRefused("quota", detail, retry_in=max(120.0, wait.total_seconds() + 60))
+                if (quota[1] if quota else API["limit"] - API["used"]) <= 0:     # today's calls are used up
+                    wait = ((quota[2] if quota and quota[2] else _api_next_reset()) - datetime.now(timezone.utc))
+                    raise _ApiRefused("quota", detail, retry_in=max(120.0, wait.total_seconds() + 60))
             if r.status_code in (401, 403):
                 raise _ApiRefused("denied", detail)
             err = EbayApiError(detail)
-            if r.status_code < 500:            # this search is malformed; the others are fine
+            if r.status_code < 500 and r.status_code != 429:   # this search is malformed; the others are
+                # fine. (A 429 with calls left = too fast for a moment: tried again below.)
                 _fstat("failed")
                 raise err
         except _ApiRefused as e:
