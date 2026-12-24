@@ -25,7 +25,6 @@ card game). Currently watching (English unless noted; grades: ungraded / PSA 10 
 - **Luffy ST26-005 SP** — SP only (min_price filters out the cheap base card)
 - **Luffy OP05-119 SEC (Alt / Manga Art)** — the alt-art / manga-art SEC only (the title must say alt / manga / parallel: a bare OP05-119 is also the regular-art SEC and its PRB01 reprint); min_price filters the base card
 - **Luffy ST10-006 One Piece Day Dallas Promo** — the 2025 Dallas event exclusive (not the starter-deck ST10-006)
-- **3rd Anniversary Set (English, sealed)** — the sealed 2025 English boxed **set** (a sealed *product*, not a single; rejects the singles/promos/campaign-collection pulled from it; @mention when one lists under $500)
 
 **Pokémon** (`language: any` — see note):
 - **Giratina V 186/196** — Lost Origin alternate full art (not the regular V or any VSTAR; English, $300 floor)
@@ -209,7 +208,7 @@ What changes with the API:
 
 - **Cadence** follows the daily quota (5,000 searches by default, resets at midnight Pacific):
   sweeps every 2 min instead of 30 s, price bands every 30 min, a full pass per segment (~1.75 h),
-  about 4,500 searches a day. The intervals stretch by themselves when the calls left today run
+  about 3,700 searches a day. The intervals stretch by themselves when the calls left today run
   short, and the log shows the count. With a higher quota (eBay raises it on request), put faster
   settings in a top-level `"api"` object in `config.json`: `sweep_interval_seconds`,
   `sweep_priority_interval_seconds`, `price_band_interval_seconds`, `poll_interval_seconds`. The

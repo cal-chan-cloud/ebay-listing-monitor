@@ -1165,8 +1165,8 @@ API_PAGE = 200             # the most one search returns (it costs one call at a
 API_QUERY_CHARS = 100      # eBay silently cuts a longer query
 API_BUDGET_SHARE = 0.95    # of the daily quota: the rest covers retries and runs started by hand
 API_MAX_PACE = 50.0
-# Settings for API mode; config "api" overrides them. A day's use: 4 sweeps x 720 + 8 price bands
-# x 48 + 87 searches x ~14 full passes = ~4,500 calls.
+# Settings for API mode; config "api" overrides them. A day's use: 3 sweeps x 720 + 7 price bands
+# x 48 + 85 searches x ~14 full passes = ~3,700 calls.
 API_DEFAULTS = {"poll_interval_seconds": 6300, "priority_interval_seconds": 0, "sweep_interval_seconds": 120,
                 "sweep_priority_interval_seconds": 120, "price_band_interval_seconds": 1800,
                 "min_request_interval_seconds": 0.5, "scan_workers": 1, "daily_calls": 5000}

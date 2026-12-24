@@ -24,10 +24,6 @@
   "sweeps": [
     {"query": "(giratina,mew,mewtwo,rayquaza,oshawott,luffy,op05,st26,charizard)",
      "watches": ["Giratina V Alt Art 186/196 (Lost Origin)", "Mew ex 232/091 SIR (Paldean Fates)", "Mewtwo & Mew GX SM191 TAG TEAM (Black Star Promo)", "Rayquaza VMAX Alt Art 218/203 (Evolving Skies)", "Oshawott 105/086 — SV White Flare Illustration Rare (English, 2025)", "Rayquaza V Alt Art 194/203 (Evolving Skies)", "Rayquaza EX 123/124 Full Art (Dragons Exalted)", "Rayquaza 3/17 Holo (POP Series 1)", "Giratina 10/127 — Platinum Holo Rare (English, 2009)", "Rayquaza 144/BW-P — Nobunaga's Ambition Promo (Japanese, 2012)", "Luffy ST26-005 SP", "Luffy OP05-119 SEC (Alt / Manga Art)", "Luffy ST10-006 One Piece Day Dallas Promo", "Charizard 100/97 — EX Dragon Secret Rare (English, 2003)"]},
-    {"query": "one piece (3rd,third) (anniversary,anniv)",
-     "_api_query_note": "The wording sent to eBay's official API (used once its keys are set). eBay documents one OR group there, not words and groups mixed.",
-     "api_query": "one piece 3rd anniversary",
-     "watches": ["One Piece 3rd Anniversary Set (English, sealed)"]},
     {"query": "(squirtle,wartortle,growlithe,arcanine,gyarados,dragonair,ninetales,ninetails,articuno,tyranitar)",
      "watches": ["Squirtle 007/018 McDonald's Promo (Japanese, 2002 e-Series)", "Squirtle No.007 — 1999 Japanese Squirtle Deck / Intro Pack (Japanese)", "Wartortle No.008 — 1999 Japanese Squirtle Deck / Intro Pack (Japanese)", "Growlithe #058 Vending Series 3 (Japanese, 1998)", "Light Arcanine No.059 — Neo Destiny (Japanese, 2001)", "Shining Gyarados 65/64 — Neo Revelation Secret Rare (English, 2001)", "Dark Dragonair 38/110 Reverse Holo — Legendary Collection (English, 2002)", "Morty's Ninetales 020/141 — Pokemon VS (Japanese, 2001)", "Articuno Holo #144 — 1998 Japanese Red/Green Quick Starter Gift Set", "Tyranitar V 155/163 Alt Full Art (Battle Styles)"]},
     {"query": "(houndoom,slowking,azumarill,piplup,psyduck,wailord,espeon,lugia,umbreon)",
@@ -525,33 +521,6 @@
       "_language_note": "language 'any': Japan-only McDonald's promo (no English print), so squirtle + 007/018 already gate identity; _norm strips CJK, matching rides on the Latin tokens (squirtle / 007/018 / mcdonald) sellers include, and 'any' keeps terse listings with no language word (e.g. 'Pokemon Card Squirtle McDonald's Promo 007/018') that 'japanese' would drop.",
       "language": "any",
       "min_price": null,
-      "max_price": null
-    },
-    {
-      "name": "One Piece 3rd Anniversary Set (English, sealed)",
-      "_typical_price": "asking ~$600-720 sealed set, cheapest $599.99 (2026-10-16)",
-      "_note": "SEALED PRODUCT (not a single card) — the official 2025 One Piece Card Game English Version 3rd Anniversary Set. First sealed-product watch: uses grades ['ungraded'] (boxes aren't graded) and 'sealed_product': true, which rejects any listing carrying a single-card number (OP13-120, ST01-012, ...) since those are singles pulled from the set, not the box. The is_lot / is_bulk_or_sealed gates stay ON (the plain 'Set' passes them, while lots/bundles/playsets are rejected). require = one piece + 3rd/third anniv + 'set' (excludes 1st/2nd anniversary and singles that say 'card' not 'set'). exclude 'campaign'/'treasure' drops the separate '3rd Anniversary Treasure Campaign Promo Collection' (~$26-80); 'playset' drops multi-single playsets. min_price 500 cuts the cheap no-number singles/accessories (alt-art/leader singles $100-420, deck/storage box, guide book) — the real sealed set is ~$620-2000. language 'english' drops the Japanese version. Live-verified: 161 scraped -> 39 kept, ALL genuine sealed English sets (incl. presale/in-hand/Bandai and titles with ship dates like '8/10'), 0 FP; singles (Sabo OP13-120, Ace OP13-119, Luffy ST01-012 Winner Promo) and the campaign promo collection all rejected. Note: the card-number reject uses the dash-code form only — the Pokemon '232/091' slash form is skipped because it false-matches shipping dates.",
-      "queries": [
-        "one piece 3rd anniversary set english version sealed",
-        "one piece card game english 3rd anniversary set",
-        "one piece tcg 3rd anniversary set english bandai",
-        "one piece card game 3rd anniversary set presale english"
-      ],
-      "rotate_queries": true,
-      "_rotate_note": "queries[0] (best per-pass coverage, measured on the 2026-09 corpus) runs every scan; the second slot rotates through the rest, so every phrasing (incl. the PSA-10 wording) is searched once per cycle at the same request count.",
-      "require": ["one piece", ["3rd anniv", "third anniv"], "set"],
-      "exclude": ["campaign", "treasure", "playset", "tin set", "2027"],
-      "_exclude_note": "'tin set': bundles with an OP13 tin set; '2027': '(PRESALE JULY 2027)' is the Chinese set's release, listed as 'English' at $420-499, inside the <$500 @mention (2026-10-18).",
-      "sealed_product": true,
-      "grades": ["ungraded"],
-      "language": "english",
-      "_price_alerts_note": "@mention when a sealed set lists under $500 (lowered from $600 on 2026-10-16; that day the cheapest Buy-It-Now set was $599.99 with ~25 asks at $600-720, so sub-$500 is ~17%+ under the cheapest ask). The $425 min_price floor makes the alert window $425-499. No grade key -> applies to the watch's only bucket (ungraded). Fires once per crossing; re-arms if the price rises back above target.",
-      "price_band_query": "one piece 3rd anniversary set",
-      "price_alerts": [
-        {"below": 500, "mention": "209187722575872000"}
-      ],
-      "_min_price_note": "$425 (lowered from $500 on 2026-10-16 so the <$500 alert can fire): unnumbered singles/accessories that name the set ask up to ~$420 and DON!! sets/protectors far less, so $425 still keeps them out (the dash-code reject already removes numbered singles, incl. the $700-917 Luffy ST01-012 Winner Promo). A genuine set under $425 (30%+ under the cheapest ask) would be filtered out.",
-      "min_price": 425,
       "max_price": null
     },
     {
