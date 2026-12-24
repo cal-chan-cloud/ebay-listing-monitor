@@ -108,10 +108,10 @@
       "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
       "_language_note": "language 'english': German/French/Italian/Spanish/Portuguese prints share the English collector number, so the number alone does not gate language (2026-10-18 corpus: a Korean copy was alerting as this card). Negated mentions ('English NOT Japanese') are stripped before detection, so those titles still pass.",
       "language": "english",
-      "_price_alerts_note": "@mention when a PSA 10 lists under $3,200 (raised from $2,700). Live market (2026): PSA 10 median ~$4,000, cheapest ~$2,850, so a sub-$3,200 PSA 10 is a below-median deal. 'below' is an absolute USD threshold (USD-priced listings only); pings once per crossing, re-arms if the price rises back above target. Also puts this watch on the fast-poll priority tier.",
+      "_price_alerts_note": "@mention when a PSA 10 lists under $2,500 (lowered from $3,200 on 2026-12-24 by request). Market that day, US and Canada Buy It Now: 34 PSA 10 asks, cheapest $2,850, median $3,600, so sub-$2,500 is ~12% under the cheapest ask. Item price in USD (shipping not included). Pings once per crossing, re-arms if the price rises back above target. Also puts this watch on the fast-poll priority tier.",
       "price_band_query": "giratina lost origin psa 10",
       "price_alerts": [
-        {"grade": "psa10", "below": 3200, "mention": "209187722575872000"}
+        {"grade": "psa10", "below": 2500, "mention": "209187722575872000"}
       ],
       "_min_price_note": "$300 floor: genuine copies start ~$540 raw / ~$1,740 CGC 10 / ~$3,150 PSA 10 (2026-10-18); below it were a $2.50 mislabel, an $18.49 Korean card and a $50 custom shadowbox, and a fake 'PSA 10' at that price would fire the @mention.",
       "min_price": 300,
@@ -145,10 +145,10 @@
       "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
       "_language_note": "language 'english': German/French/Italian/Spanish/Portuguese prints share the English collector number, so the number alone does not gate language (2026-10-18 corpus: German and Spanish copies were alerting as this card). Negated mentions ('English NOT Japanese') are stripped before detection, so those titles still pass. German PSA 10s at $2,796-2,800 sat just above the then-$2,700 @mention.",
       "language": "english",
-      "_price_alerts_note": "Fire an @mention when a PSA 10 copy is listed below $2,300 (lowered from $2,700 on 2026-10-21, when the cheapest US/CA PSA 10 asks were $2,400-2,650). 'below' is an absolute USD threshold (only USD-priced listings are compared); pings once per crossing and re-arms only if the price rises back above target.",
+      "_price_alerts_note": "@mention when a PSA 10 lists under $2,000 (lowered from $2,300 on 2026-12-24 by request). Market that day, US and Canada Buy It Now: 19 PSA 10 asks, cheapest $2,325, median ~$3,000, so sub-$2,000 is ~14% under the cheapest ask. Item price in USD (shipping not included). Pings once per crossing, re-arms if the price rises back above target. Also puts this watch on the fast-poll priority tier.",
       "price_band_query": "mew ex psa 10",
       "price_alerts": [
-        {"grade": "psa10", "below": 2300, "mention": "209187722575872000"}
+        {"grade": "psa10", "below": 2000, "mention": "209187722575872000"}
       ],
       "_min_price_note": "$300 floor: genuine copies start ~$600 raw / ~$1,150 CGC 10 / ~$2,800 PSA 10 (2026-10-18); below it were a $15 '(READ DESCRIPTION!)' listing and a $190 '180HP' fake, and a fake 'PSA 10' at that price would fire the @mention.",
       "min_price": 300,
@@ -173,10 +173,10 @@
       "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
       "language": "english",
       "_min_price_note": "$75 floor: damaged/HP genuine copies still ask ~$100-120, and this card is widely faked.",
-      "_price_alerts_note": "@mention when a PSA 10 lists under $1,500 (set 2026-10-08). Market that day: 54 PSA 10 asks, cheapest $1,825, typical ~$2,500, so sub-$1,500 is ~18% under the cheapest ask. Item price in USD (shipping not included); auctions are excluded from this watch. Pings once per crossing, re-arms if the price rises back above target. Also puts this watch on the fast-poll priority tier.",
+      "_price_alerts_note": "@mention when a PSA 10 lists under $900 (lowered from $1,500 on 2026-12-24 by request). Market that day, US and Canada Buy It Now: 47 PSA 10 asks, cheapest $1,275, median $1,760, so sub-$900 is ~29% under the cheapest ask: expect it rarely. Item price in USD (shipping not included). Pings once per crossing, re-arms if the price rises back above target. Also puts this watch on the fast-poll priority tier.",
       "price_band_query": "mewtwo sm191 psa 10",
       "price_alerts": [
-        {"grade": "psa10", "below": 1500, "mention": "209187722575872000"}
+        {"grade": "psa10", "below": 900, "mention": "209187722575872000"}
       ],
       "min_price": 75,
       "max_price": null
@@ -360,10 +360,10 @@
       "_language_note": "english: German/French/Italian prints of Evolving Skies share the English number 218/203, so the number alone does not gate language. 'English NOT Japanese' style titles are still kept (negated mentions are stripped).",
       "language": "english",
       "_min_price_note": "$300 floor: genuine raw copies ask ~$1,000+ (an LP copy was $799); a $140 '218/203' listing seen on 2026-10-01 is fake/proxy or scam bait.",
-      "_price_alerts_note": "@mention when a PSA 10 lists under $1,900 (set 2026-10-01). Live market that day: 62 PSA 10 Buy-It-Now listings, cheapest $2,099.99 (~$2,110 with shipping), next tier $2,250, median ~$2,900, so sub-$1,900 is ~10% under the cheapest ask. 'below' is the item price in USD (shipping not included); auctions are excluded from this watch, so a running bid never triggers it. Pings once per crossing, re-arms if the price rises back above target. Also puts this watch on the fast-poll priority tier.",
+      "_price_alerts_note": "@mention when a PSA 10 lists under $1,500 (lowered from $1,900 on 2026-12-24 by request). Market that day, US and Canada Buy It Now: 36 PSA 10 asks, cheapest $1,705, median $2,375, so sub-$1,500 is ~12% under the cheapest ask. Item price in USD (shipping not included). Pings once per crossing, re-arms if the price rises back above target. Also puts this watch on the fast-poll priority tier.",
       "price_band_query": "rayquaza vmax evolving psa 10",
       "price_alerts": [
-        {"grade": "psa10", "below": 1900, "mention": "209187722575872000"}
+        {"grade": "psa10", "below": 1500, "mention": "209187722575872000"}
       ],
       "min_price": 300,
       "max_price": null
