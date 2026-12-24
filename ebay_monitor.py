@@ -1165,8 +1165,8 @@ API_PAGE = 200             # the most one search returns (it costs one call at a
 API_QUERY_CHARS = 100      # eBay silently cuts a longer query
 API_BUDGET_SHARE = 0.95    # of the daily quota: the rest covers retries and runs started by hand
 API_MAX_PACE = 50.0
-# Settings for API mode; config "api" overrides them. A day's use: 3 sweeps x 720 + 7 price bands
-# x 48 + 85 searches x ~14 full passes = ~3,700 calls.
+# Settings for API mode; config "api" overrides them. A day's use: 3 sweeps x 720 + 6 price bands
+# x 48 + 83 searches x ~14 full passes = ~3,600 calls.
 API_DEFAULTS = {"poll_interval_seconds": 6300, "priority_interval_seconds": 0, "sweep_interval_seconds": 120,
                 "sweep_priority_interval_seconds": 120, "price_band_interval_seconds": 1800,
                 "min_request_interval_seconds": 0.5, "scan_workers": 1, "daily_calls": 5000}
@@ -1330,6 +1330,15 @@ def api_calls_left():
     if API["reset"] is not None and datetime.now(timezone.utc) >= API["reset"]:
         return API["limit"] * API_BUDGET_SHARE
     return API["limit"] * API_BUDGET_SHARE - API["used"]
+
+
+def calls_for_full_pass(cfg, tasks):
+    """Calls that must be left today for a full pass to start: its own, plus enough for the fast searches to go
+    on until the quota resets, at a third of their pace at worst."""
+    now = datetime.now(timezone.utc)
+    reset = API["reset"] if API["reset"] and API["reset"] > now else _api_next_reset(now)
+    fast = sum(1.0 / t["every"] for t in tasks if t["every"] > 0) * (reset - now).total_seconds()
+    return full_pass_searches(cfg) + fast / 3
 
 
 def set_api_pace(cfg, tasks=None):
@@ -4300,7 +4309,7 @@ def main():
             # Only start a full pass that can finish inside the window: the last pass's real
             # duration (minutes, with the priority rounds inside it) can exceed the interval.
             can_full = last_full is None or (deadline - now) >= full_pass_room()
-            if due_full and can_full and api_enabled() and api_calls_left() < full_pass_searches(cfg):
+            if due_full and can_full and api_enabled() and api_calls_left() < calls_for_full_pass(cfg, task_list):
                 print("too few API calls left today for a full pass: only the fast searches run.", file=sys.stderr)
                 last_full, due_full = now, False
             due_prio = bool(prio_cfg) and (PRIO_CLOCK["at"] is None or now - PRIO_CLOCK["at"] >= prio_interval)

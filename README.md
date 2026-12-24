@@ -40,7 +40,6 @@ card game). Currently watching (English unless noted; grades: ungraded / PSA 10 
 - **Rayquaza 3/17** — POP Series 1 (2004) Cosmos Holo Rare (holo only; non-holo excluded; also the zero-padded `003/017` spelling)
 - **Rayquaza EX 123/124** — Dragons Exalted (2012) Full Art Ultra Rare (not the regular 85/124)
 - **Rayquaza 144/BW-P Nobunaga's Ambition Promo** — **Japanese** 2012 "Pokémon + Nobunaga's Ambition" DS bonus, the black/shiny Rayquaza (keyed on `rayquaza` + `144/BW-P` or the game name, plus PSA's label wording "Black & White Promo #144 Rayquaza-Holo"; not the Rayquaza-EX `145/BW-P`, game-code event distributions or DS game bundles; $40 floor)
-- **Oshawott 105/086** — **English** SV White Flare (2025) Illustration Rare (keyed on the secret-numbered `105/086`; verified no Black Bolt / other-set Oshawott shares it, so terse listings match too)
 - **Espeon No.196** — **Japanese** Neo Discovery ("Crossing the Ruins") Holo Rare (not Neo Destiny "Dark Espeon" No.196, nor the non-holo Premium File promo)
 - **Espeon 1/75** — **English** Neo Discovery (2001 WOTC) Holo Rare (the English counterpart of No.196; German/French/Italian prints share 1/75 and are excluded) — **also tracks PSA 9** (this watch only)
 - **Karen's Umbreon 091/141** — 2001 **Japanese** Pokémon Card VS, Holo (1st Ed / Unlimited; not the 232/091 Mew or the adjacent Karen's siblings)
@@ -208,7 +207,7 @@ What changes with the API:
 
 - **Cadence** follows the daily quota (5,000 searches by default, resets at midnight Pacific):
   sweeps every 2 min instead of 30 s, price bands every 30 min, a full pass per segment (~1.75 h),
-  about 3,700 searches a day. The intervals stretch by themselves when the calls left today run
+  about 3,600 searches a day. The intervals stretch by themselves when the calls left today run
   short, and the log shows the count. With a higher quota (eBay raises it on request), put faster
   settings in a top-level `"api"` object in `config.json`: `sweep_interval_seconds`,
   `sweep_priority_interval_seconds`, `price_band_interval_seconds`, `poll_interval_seconds`. The

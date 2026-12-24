@@ -22,8 +22,8 @@
   "sweep_priority_interval_seconds": 30,
   "price_band_interval_seconds": 600,
   "sweeps": [
-    {"query": "(giratina,mew,mewtwo,rayquaza,oshawott,luffy,op05,st26,charizard)",
-     "watches": ["Giratina V Alt Art 186/196 (Lost Origin)", "Mew ex 232/091 SIR (Paldean Fates)", "Mewtwo & Mew GX SM191 TAG TEAM (Black Star Promo)", "Rayquaza VMAX Alt Art 218/203 (Evolving Skies)", "Oshawott 105/086 — SV White Flare Illustration Rare (English, 2025)", "Rayquaza V Alt Art 194/203 (Evolving Skies)", "Rayquaza EX 123/124 Full Art (Dragons Exalted)", "Rayquaza 3/17 Holo (POP Series 1)", "Giratina 10/127 — Platinum Holo Rare (English, 2009)", "Rayquaza 144/BW-P — Nobunaga's Ambition Promo (Japanese, 2012)", "Luffy ST26-005 SP", "Luffy OP05-119 SEC (Alt / Manga Art)", "Luffy ST10-006 One Piece Day Dallas Promo", "Charizard 100/97 — EX Dragon Secret Rare (English, 2003)"]},
+    {"query": "(giratina,mew,mewtwo,rayquaza,luffy,op05,st26,charizard)",
+     "watches": ["Giratina V Alt Art 186/196 (Lost Origin)", "Mew ex 232/091 SIR (Paldean Fates)", "Mewtwo & Mew GX SM191 TAG TEAM (Black Star Promo)", "Rayquaza VMAX Alt Art 218/203 (Evolving Skies)", "Rayquaza V Alt Art 194/203 (Evolving Skies)", "Rayquaza EX 123/124 Full Art (Dragons Exalted)", "Rayquaza 3/17 Holo (POP Series 1)", "Giratina 10/127 — Platinum Holo Rare (English, 2009)", "Rayquaza 144/BW-P — Nobunaga's Ambition Promo (Japanese, 2012)", "Luffy ST26-005 SP", "Luffy OP05-119 SEC (Alt / Manga Art)", "Luffy ST10-006 One Piece Day Dallas Promo", "Charizard 100/97 — EX Dragon Secret Rare (English, 2003)"]},
     {"query": "(squirtle,wartortle,growlithe,arcanine,gyarados,dragonair,ninetales,ninetails,articuno,tyranitar)",
      "watches": ["Squirtle 007/018 McDonald's Promo (Japanese, 2002 e-Series)", "Squirtle No.007 — 1999 Japanese Squirtle Deck / Intro Pack (Japanese)", "Wartortle No.008 — 1999 Japanese Squirtle Deck / Intro Pack (Japanese)", "Growlithe #058 Vending Series 3 (Japanese, 1998)", "Light Arcanine No.059 — Neo Destiny (Japanese, 2001)", "Shining Gyarados 65/64 — Neo Revelation Secret Rare (English, 2001)", "Dark Dragonair 38/110 Reverse Holo — Legendary Collection (English, 2002)", "Morty's Ninetales 020/141 — Pokemon VS (Japanese, 2001)", "Articuno Holo #144 — 1998 Japanese Red/Green Quick Starter Gift Set", "Tyranitar V 155/163 Alt Full Art (Battle Styles)"]},
     {"query": "(houndoom,slowking,azumarill,piplup,psyduck,wailord,espeon,lugia,umbreon)",
@@ -591,33 +591,6 @@
       "_language_note": "language 'any': Japan-only Players Club promo (no English print), so the 031/PLAY code + Players-Club/4th-Season phrases already gate identity; _norm strips CJK so matching rides on the Latin lugia/031play/players tokens sellers include, and 'any' keeps terse listings that a 'japanese' filter would drop as 'unknown'.",
       "language": "any",
       "min_price": null,
-      "max_price": null
-    },
-    {
-      "name": "Oshawott 105/086 — SV White Flare Illustration Rare (English, 2025)",
-      "_typical_price": "asking ~$94 raw / ~$1,200 PSA 10 (2026-09)",
-      "_note": "Pokemon, English (2025 Scarlet & Violet 'White Flare', SV11W). Oshawott Illustration Rare, secret-numbered 105/086 (105 > the 86-card base = an IR beyond the set size). Identify by oshawott + the FULL number '105/086' (norm '105086'): bare '105' is hugely collision-prone, but 105/086 is unique to this card — verified live that no Black Bolt (the paired sister set) or other-set Oshawott carries 105/086 (0 of 140 scraped mentioned Black Bolt; Oshawott is a White Flare card), so NO set-name token is required and terse 'Oshawott 105/086' / 'Oshawott [WHT - 105/086]' listings still match. Rejects the base Oshawott (lower number), sibling IRs (Dewott 106/086), same-number other-Pokemon (Samurott 105/086), other-set Oshawott (Journey Together 105/159, Paldea 105/091), and multi-card lots (is_lot on 105/086 + 106/086). English SV sets share collector numbers across EU languages, so language 'english' + german/french/etc. excludes scope to the English print (the Espeon/Lugia precedent). Verified offline (FN=0, FP=0 — the one battery 'FP' was a non-existent Black Bolt Oshawott) and live-scraped (140 distinct -> 69 accepted, all genuine White Flare 105/086, 0 FP, terse/WHT-abbreviated forms caught). PSA 9 / CGC 9 slabs -> other_graded, won't alert (raw + PSA10/BGS10/BGS9.5/CGC10 only).",
-      "_price_alerts_note": "@mention when a PSA 10 lists under $700. Typical PSA 10 is ~$1,100-1,250, so sub-$700 is an exceptional deal (0 current listings under it at add time, so no baseline flood). 'below' is an absolute USD threshold (USD-priced listings only); pings once per crossing, re-arms if the price rises back above target. Also puts this watch on the fast-poll priority tier.",
-      "price_band_query": "oshawott psa 10",
-      "price_alerts": [
-        {"grade": "psa10", "below": 700, "mention": "209187722575872000"}
-      ],
-      "queries": [
-        "pokemon oshawott 105/086 sv white flare",
-        "oshawott 105/086 white flare illustration rare",
-        "oshawott white flare IR 105/086 english",
-        "oshawott 105 white flare holo",
-        "oshawott 105/086 psa 10"
-      ],
-      "rotate_queries": true,
-      "_rotate_note": "queries[0] (best per-pass coverage, measured on the 2026-09 corpus) runs every scan; the second slot rotates through the rest, so every phrasing (incl. the PSA-10 wording) is searched once per cycle at the same request count.",
-      "match_any": [["oshawott", ["105/086", "105/86"]], ["oshawott", "105", ["white flare", "wht"], "illustration"]],
-      "exclude": ["german", "french", "italian", "spanish", "portuguese", "dutch", "deutsch", "espanol", "francais", "nederlands", "portugues", "italiano", "liga", "ligue"],
-      "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
-      "_language_note": "language 'english' + foreign-word excludes: the 105/086 collector number is shared across White Flare's Western-language prints (EN/DE/FR/IT/ES/PT), so the language markers scope this to English while terse English listings (no language word -> 'unknown') are kept; 'english' additionally drops the Japanese White Flare (CJK).",
-      "language": "english",
-      "_min_price_note": "$50 floor (added 2026-11-07): this was the only PSA 10 target watch without one, so a fake or mislabeled 'PSA 10' at $5-$30 would have fired the @mention. The cheapest genuine US/CA raw asked $62 that day (median ~$81); a $7 'IR' listing, $0.99-$29 slabs and auction starts sat under it.",
-      "min_price": 50,
       "max_price": null
     },
     {
