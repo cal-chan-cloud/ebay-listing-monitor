@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import ebay_monitor as m  # noqa: E402
 
 FIELDS = ("item_id", "title", "price_str", "price_low", "currency", "shipping", "bids", "format",
-          "location", "condition", "url")
+          "location", "condition", "url", "epid", "slab")
 DOMAIN = "www.ebay.com"
 
 
@@ -60,7 +60,8 @@ def main() -> int:
         session.get = _get
     corpus, t0, saved = [], time.time(), 0
     for n, (name, qi, q) in enumerate(jobs, 1):
-        query, _, extra = q.partition("|")
+        # ("words|_udlo=5" adds search parameters; the | in "epid:1 grade:10|9.5" is part of the search)
+        query, _, extra = (q, "", "") if m.is_epid_query(q) else q.partition("|")
         last.clear()
         try:
             items, err = m.fetch_listings(DOMAIN, query.strip(), max_attempts=4,

@@ -30,7 +30,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import requests
 from bs4 import BeautifulSoup
@@ -395,6 +395,10 @@ def classify_grade(title: str) -> str:
     return "ungraded"
 
 
+# Any grader with a number ("PSA 8", "TAG 9.5"): the title itself says which grade the slab has.
+_ANY_GRADE = re.compile(r"\bPSA" + _SEP + _PSA_LABEL + r"\d{1,2}(?:\.5)?\b|" + _OTHER_GRADE.pattern, re.IGNORECASE)
+
+
 # ---------------------------------------------------------------------------
 # Language detection (English-only by default)
 # ---------------------------------------------------------------------------
@@ -664,6 +668,35 @@ def matches_filters(title: str, require, exclude, match_any=None) -> bool:
             match_any = [match_any]
         return any(_require_ok(id_nt, sig) for sig in match_any)
     return _require_ok(id_nt, require)
+
+
+# The numbers a title gives as a card's own: "218/203", "#218", "SM191", "003/017" (never a cert number).
+_OWN_NUM_RE = re.compile(r"(?<![\d.$,])(\d{1,3})\s*/\s*\d{2,3}(?!\d)|#\s*(?:sm\s*)?0*(\d{1,3})(?![\d.,]\d|\d)|\bsm\s?-?(\d{2,3})\b",
+                         re.IGNORECASE)
+
+
+def catalog_match(listing, watch) -> bool:
+    """Is a listing whose title the watch's rules don't recognise its card all the same, going by eBay's
+    catalogue number (API searches only)? PSA's own label for the Rayquaza VMAX 218 is "... SECRET FULL
+    ART/RAYQUAZA VMAX", word for word that of the rainbow 217: only the catalogue number tells them apart.
+
+    config "catalog": {"epids": [numbers], "title": [words the title must have], "number": "218", and
+    optionally "not": [words that rule it out], "min_price": n}. Sellers misfile cards too, so the title
+    must have the card's name, none of the watch's excludes, and no other card number than its own."""
+    cat = watch.get("catalog")
+    if (not isinstance(cat, dict) or not cat.get("title") or not listing.get("epid")
+            or listing["epid"] not in {str(e) for e in cat.get("epids") or ()}
+            or is_price_range(listing.get("price_str"))):            # a "pick your card" page
+        return False
+    if not matches_filters(listing["title"], cat["title"], watch.get("exclude")):
+        return False
+    title = _NEG_ID_RE.sub(" ", listing["title"])
+    if any(re.search(rf"\b{re.escape(str(t))}\b", title, re.IGNORECASE) for t in cat.get("not") or ()):
+        return False
+    numbers = {int(next(g for g in found if g)) for found in _OWN_NUM_RE.findall(title)}
+    if numbers and cat.get("number") and int(cat["number"]) not in numbers:
+        return False
+    return listing.get("price_low") is None or listing["price_low"] >= (cat.get("min_price") or 0)
 
 
 # ---------------------------------------------------------------------------
@@ -947,7 +980,10 @@ def _query_tokens(query):
     """Distinctive query words to look for in result titles (normalised like _norm).
     Non-ASCII (CJK) words are skipped — eBay US often ignores them, so their absence
     from titles proves nothing — as are stop-words, bare years and <3-char fragments.
-    eBay OR groups "(a,b,c)" count each alternative (a title needs any one token)."""
+    eBay OR groups "(a,b,c)" count each alternative (a title needs any one token).
+    A catalogue-number search has none: its results needn't share any word."""
+    if is_epid_query(query):
+        return []
     out = []
     for raw in re.split(r"[\s(),]+", (query or "").lower()):
         if not raw.isascii():
@@ -995,6 +1031,7 @@ class _Results(list):
     page_ok = False
     q_ok = frozenset()
     q_err = frozenset()      # fetch_all: queries whose fetch raised or returned no real page
+    total = 0                # API: how many listings match the search in all
 
 
 # Block breaker (2026-11-09): from ~21:30 UTC eBay's bot protection (Akamai) refused EVERY search
@@ -1159,21 +1196,29 @@ def restore_block(conn, probe_now=False):
 API_ROOT = "https://api.ebay.com"
 API_TOKEN_URL = API_ROOT + "/identity/v1/oauth2/token"
 API_SEARCH_URL = API_ROOT + "/buy/browse/v1/item_summary/search"
+API_ITEM_URL = API_ROOT + "/buy/browse/v1/item/"
 API_LIMITS_URL = API_ROOT + "/developer/analytics/v1_beta/rate_limit/"
 API_SCOPE = "https://api.ebay.com/oauth/api_scope"
 API_PAGE = 200             # the most one search returns (it costs one call at any size)
 API_QUERY_CHARS = 100      # eBay silently cuts a longer query
 API_BUDGET_SHARE = 0.95    # of the daily quota: the rest covers retries and runs started by hand
+API_PAGES = 3              # pages of 200 a catalogue-number search may take in a full pass
+API_WINDOW = 1800          # seconds back a sweep asks for (see sweep_window)
+API_LAG = 600              # ...of which this much covers eBay's delay: a new listing shows up in its search
+                           # after 3.7 min (median; 5.5 at most, 121 listings timed on 2026-12-24)
+API_DETAILS_RESERVE = 100  # calls kept for searches: no item details are looked up below this many
+API_DETAILS_PAUSE = 600    # seconds without item details after 5 lookups in a row got no answer
 API_MAX_PACE = 50.0
 # Settings for API mode; config "api" overrides them. A day's use: 3 sweeps x 720 + 6 price bands
-# x 48 + 83 searches x ~14 full passes = ~3,600 calls.
+# x 144 + ~82 calls x ~14 full passes = ~4,160 calls, plus a few dozen item details.
 API_DEFAULTS = {"poll_interval_seconds": 6300, "priority_interval_seconds": 0, "sweep_interval_seconds": 120,
-                "sweep_priority_interval_seconds": 120, "price_band_interval_seconds": 1800,
+                "sweep_priority_interval_seconds": 120, "price_band_interval_seconds": 600,
                 "min_request_interval_seconds": 0.5, "scan_workers": 1, "daily_calls": 5000}
 # used / limit / reset: today's quota. pace (>= 1): how far the intervals are stretched to make it
 # last. last_full: when a full pass last finished (kept across segments: each costs ~90 calls).
 API = {"token": None, "expires": 0.0, "limit": API_DEFAULTS["daily_calls"], "used": 0, "reset": None,
-       "pace": 1.0, "last_full": None, "warned": set()}
+       "pace": 1.0, "last_full": None, "warned": set(), "pages": {}, "extra": {}, "details_fails": 0,
+       "details_from": 0.0}
 _API_SESSION = None
 _COUNTRIES = {"US": "United States", "CA": "Canada", "MX": "Mexico", "JP": "Japan", "GB": "United Kingdom",
               "AU": "Australia", "DE": "Germany", "FR": "France", "IT": "Italy", "ES": "Spain", "KR": "South Korea",
@@ -1319,10 +1364,11 @@ def _api_spend():
 
 
 def full_pass_searches(cfg):
-    """Searches one full pass makes (every watch's own window)."""
-    cap = cfg.get("max_queries_per_watch")
-    return sum(len(query_window(watch_queries(w), watch_max_queries(w, cap), 0))
-               for w in (cfg.get("watches") or []) if isinstance(w, dict))
+    """Searches one full pass makes (every watch's own window, plus the word searches that had to make up
+    for a lost catalogue number last time)."""
+    cap, watches = cfg.get("max_queries_per_watch"), [w for w in cfg.get("watches") or [] if isinstance(w, dict)]
+    return (sum(API["pages"].get(q, 1) for w in watches for q in query_window(watch_queries(w), watch_max_queries(w, cap), 0))
+            + sum(API["extra"].get(w.get("name"), 0) for w in watches))
 
 
 def api_calls_left():
@@ -1357,9 +1403,23 @@ def set_api_pace(cfg, tasks=None):
     API["pace"] = min(API_MAX_PACE, max(1.0, need / left)) if left > 0 else API_MAX_PACE
 
 
+# A search by eBay's catalogue number instead of by words, API only: "epid:9048921568" finds every listing
+# its seller filed under that card, whatever the title says. Optionally only raw copies ("epid:N raw"), only
+# slabs of some grades ("epid:N grade:10|9.5") or one grade bucket ("epid:N psa10").
+_EPID_QUERY = re.compile(r"epid:(\d+)(?:\s+(raw|grade:\d+(?:\.\d)?(?:\|\d+(?:\.\d)?)*|psa10|psa9|bgs10|bgs9\.5|cgc10))?",
+                         re.IGNORECASE)
+_CARD_SINGLES = "183454"    # eBay's category for single trading cards: grade filters work within a category
+_GRADERS = {"psa": "Professional Sports Authenticator (PSA)", "bgs": "Beckett Grading Services (BGS)",
+            "cgc": "Certified Guaranty Company (CGC)"}
+
+
+def is_epid_query(query) -> bool:
+    return bool(_EPID_QUERY.fullmatch((query or "").strip()))
+
+
 def api_search_params(query, worldwide=False, params=None):
     """A website search (build_search_url's parameters) as Browse API parameters. Same query
-    syntax: words are ANDed, "(a,b,c)" is an OR group."""
+    syntax: words are ANDed, "(a,b,c)" is an OR group. Or a catalogue-number search (_EPID_QUERY)."""
     p = params or {}
     # Without this filter eBay returns fixed-price listings only.
     filters = ["buyingOptions:{FIXED_PRICE}" if p.get("LH_BIN") == "1" else "buyingOptions:{FIXED_PRICE|AUCTION}",
@@ -1367,7 +1427,18 @@ def api_search_params(query, worldwide=False, params=None):
     lo, hi = p.get("_udlo"), p.get("_udhi")
     if lo or hi:
         filters += [f"price:[{lo or ''}{'..' + hi if hi else ''}]", "priceCurrency:USD"]
-    return {"q": query[:API_QUERY_CHARS], "limit": str(API_PAGE), "filter": ",".join(filters),
+    if p.get("_since"):
+        filters.append(f"itemStartDate:[{p['_since']}]")
+    epid = _EPID_QUERY.fullmatch((query or "").strip())
+    want = {"epid": epid.group(1)} if epid else {"q": query[:API_QUERY_CHARS]}
+    only = (epid.group(2) or "").lower() if epid else ""
+    if only == "raw":
+        filters.append("conditionIds:{1000|2000|3000|4000}")      # everything but 2750, "Graded"
+    elif only:
+        grader = _GRADERS.get(only[:3])
+        want.update(category_ids=_CARD_SINGLES, aspect_filter=f"categoryId:{_CARD_SINGLES}," + (
+            f"Professional Grader:{{{grader}}},Grade:{{{only[3:]}}}" if grader else f"Grade:{{{only[6:]}}}"))
+    return {**want, "limit": str(API_PAGE), "filter": ",".join(filters),
             "sort": "price" if p.get("_sop") == "15" else "newlyListed"}
 
 
@@ -1379,7 +1450,9 @@ def _api_listing(it, domain):
     if not item_id.isdigit() or not title:
         return None
     options = set(it.get("buyingOptions") or ())
-    auction = "AUCTION" in options
+    # An auction that can also be bought at once counts as a Buy It Now, at that price ("price"; the bid is
+    # apart). eBay drops the Buy It Now at the first bid, and the listing is an auction like any other then.
+    auction = "AUCTION" in options and "FIXED_PRICE" not in options
 
     def amount(money):
         try:
@@ -1391,14 +1464,23 @@ def _api_listing(it, domain):
     if price is not None and (it.get("itemGroupType") or it.get("itemGroupHref")):
         price_str += f" {MULTI_OPTION}"        # another variation's price, maybe: never a target hit
     bids = None
-    if auction:                                # (also an auction with Buy It Now: the website shows "0 bids")
+    if auction:
         n = int(it.get("bidCount") or 0)
         bids = f"{n} bid" + ("" if n == 1 else "s")
     ship = [c for c, cur in (amount(o.get("shippingCost")) for o in it.get("shippingOptions") or ()) if cur == "USD"]
     pics = [it.get("image") or {}] + list(it.get("thumbnailImages") or ())
     image = next((x["imageUrl"] for x in pics if str(x.get("imageUrl") or "").startswith("http")), None)
     country = (it.get("itemLocation") or {}).get("country")
+    seller = it.get("seller") or {}
+    try:                                       # shown in the ping, never stored
+        feedback = (int(seller["feedbackScore"]), float(seller["feedbackPercentage"]))
+    except (KeyError, TypeError, ValueError):
+        feedback = None
     return {
+        "api_id": str(it.get("itemId") or ""),
+        "epid": str(it.get("epid") or "") or None,                 # the catalogue number its seller filed it under
+        "slab": it.get("conditionId") == "2750" if it.get("conditionId") else None,      # eBay's "Graded"
+        "feedback": feedback,
         "item_id": item_id,
         "title": title,
         "price_str": price_str,
@@ -1410,6 +1492,7 @@ def _api_listing(it, domain):
         "shipping": None if not ship else "Free delivery" if min(ship) == 0 else f"+${min(ship):,.2f} delivery",
         "bids": bids,
         "format": (None if "FIXED_PRICE" not in options
+                   else "Buy It Now, also an auction" if "AUCTION" in options
                    else "Buy It Now or Best Offer" if "BEST_OFFER" in options else "Buy It Now"),
         "location": _COUNTRIES.get(country, country),
         "sold_date": None,
@@ -1419,12 +1502,33 @@ def _api_listing(it, domain):
 
 
 def _api_listings(domain, query, sold=False, worldwide=False, params=None, max_attempts=3):
-    """fetch_listings through the Browse API."""
+    """fetch_listings through the Browse API. A catalogue-number search returns every listing under the
+    number (up to API_PAGES pages), a price search and a search by words the first 200."""
     if sold:
         raise EbayBlocked("eBay's public API has no sold prices (sold lookup skipped)")
+    want = api_search_params(query, worldwide=worldwide, params=params)
+    data = _api_answer(query, want, max_attempts)
+    rows, total = list(data.get("itemSummaries") or ()), int(data.get("total") or 0)
+    if "epid" in want and want["sort"] != "price":
+        pages = 1
+        while pages < API_PAGES and total > pages * API_PAGE:
+            rows += _api_answer(query, {**want, "offset": str(pages * API_PAGE)}, max_attempts).get("itemSummaries") or ()
+            pages += 1
+        API["pages"][query] = pages
+    found = {}
+    for it in rows:
+        lst = _api_listing(it, domain)
+        if lst:
+            found.setdefault(lst["item_id"], lst)
+    out = _page_results(query, list(found.values()))
+    out.total = total
+    return out
+
+
+def _api_answer(query, want, max_attempts):
+    """One search call's answer (JSON), with its retries, its share of the quota and the block breaker."""
     _block_gate()
     _fstat("searches")
-    want = api_search_params(query, worldwide=worldwide, params=params)
     for attempt in range(1, max_attempts + 1):
         _throttle_request()
         try:
@@ -1467,12 +1571,56 @@ def _api_listings(domain, query, sold=False, worldwide=False, params=None, max_a
         if note not in API["warned"]:
             API["warned"].add(note)
             print(f"eBay API warning on {query[:48]!r}: {note[:200]}", file=sys.stderr)
-    found = {}
-    for it in data.get("itemSummaries") or ():
-        lst = _api_listing(it, domain)
-        if lst:
-            found.setdefault(lst["item_id"], lst)
-    return _page_results(query, list(found.values()))
+    return data
+
+
+def _details_grade(details):
+    """(grade bucket, "TAG 9") from the grader and grade a seller entered, (None, "") if they entered none."""
+    got = {c.get("name"): str(((c.get("values") or [{}])[0] or {}).get("content") or "").strip()
+           for c in details.get("conditionDescriptors") or () if isinstance(c, dict)}
+    grader, grade = got.get("Professional Grader") or "", got.get("Grade") or ""
+    if not grader and not grade:
+        return None, ""
+    short = re.search(r"\(([^()]+)\)$", grader)       # "Professional Sports Authenticator (PSA)"
+    name = f"{short.group(1) if short else grader} {grade}".strip()
+    bucket = name.lower().replace(" ", "")
+    return (bucket if bucket in ("psa10", "psa9", "bgs10", "bgs9.5", "cgc10") else "other_graded"), name[:40]
+
+
+def api_details(lst):
+    """What eBay's search leaves out about one listing (one call) -> {"grade": bucket or None, "name": "PSA 10",
+    "cert": certification number, "gone": sold or ended}, or None if it couldn't be read just now. Sellers
+    type grade and number in themselves: usually right, not proof."""
+    if (not api_enabled() or ebay_blocked() or api_calls_left() < API_DETAILS_RESERVE
+            or time.monotonic() < API["details_from"]):
+        return None
+    found = _read_details(lst)
+    API["details_fails"] = 0 if found else API["details_fails"] + 1
+    if API["details_fails"] >= 5:              # they must not hold up the searches
+        API.update(details_fails=0, details_from=time.monotonic() + API_DETAILS_PAUSE)
+    return found
+
+
+def _read_details(lst):
+    """One item lookup of api_details, None if it failed."""
+    _throttle_request()
+    try:
+        _api_spend()
+        r = _api_get(API_ITEM_URL + quote(lst.get("api_id") or f"v1|{lst['item_id']}|0", safe=""), {}, timeout=15)
+        if r.status_code == 404:
+            return {"grade": None, "name": "", "cert": None, "gone": True}
+        if r.status_code != 200:
+            return None
+        d = r.json()
+        grade, name = _details_grade(d)
+        cert = next((str(((c.get("values") or [{}])[0] or {}).get("content") or "").strip()
+                     for c in d.get("conditionDescriptors") or () if c.get("name") == "Certification Number"), "")
+        stock = [a.get("estimatedAvailabilityStatus") for a in d.get("estimatedAvailabilities") or ()]
+        return {"grade": grade, "name": name, "gone": bool(stock) and all(s == "OUT_OF_STOCK" for s in stock),
+                "cert": cert if re.fullmatch(r"[A-Za-z0-9-]{4,20}", cert) else None}
+    except (_ApiRefused, requests.RequestException, ValueError, KeyError, TypeError, AttributeError) as e:
+        print(f"item details of {lst.get('item_id')} not read: {type(e).__name__}", file=sys.stderr)
+        return None
 
 
 def _page_results(query, listings, sold=False):
@@ -1631,12 +1779,19 @@ def fetch_listings(domain: str, query: str, max_attempts: int = 4, sold: bool = 
 
 
 def watch_queries(watch):
-    """A watch's search phrasings: "queries" (list) or the single legacy "query"."""
+    """A watch's search phrasings: "queries" (list) or the single legacy "query". On eBay's API its
+    "api_queries" instead, when it has them: few enough to run them all in every pass."""
+    if api_enabled() and isinstance(watch.get("api_queries"), list) and watch["api_queries"]:
+        return list(watch["api_queries"])
     return watch.get("queries") or ([watch["query"]] if watch.get("query") else [])
 
 
 def watch_max_queries(watch, default):
-    """A watch's own "max_queries" (int >= 1) overrides the global max_queries_per_watch."""
+    """A watch's own "max_queries" (int >= 1) overrides the global max_queries_per_watch.
+    (Its "api_queries" all run.)"""
+    if (isinstance(watch, dict) and api_enabled() and isinstance(watch.get("api_queries"), list)
+            and watch["api_queries"]):
+        return len(watch["api_queries"])
     v = watch.get("max_queries") if isinstance(watch, dict) else None
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 1 else default
 
@@ -1674,9 +1829,8 @@ def fetch_all(domain: str, watch: dict, delay: float = 0.0, sold: bool = False, 
     worldwide = bool(watch.get("all_regions"))
     merged = {}
     q_ok, q_empty, q_err = set(), set(), set()
-    for i, q in enumerate(queries):
-        if i and delay:
-            time.sleep(delay)   # optional extra gap; the global throttle already spaces + jitters
+
+    def run(q):
         try:
             res = fetch_listings(domain, q, max_attempts=max_attempts, sold=sold, worldwide=worldwide,
                                  params={"LH_BIN": "1"} if (bin_only and not sold) else None)
@@ -1691,6 +1845,22 @@ def fetch_all(domain: str, watch: dict, delay: float = 0.0, sold: bool = False, 
         except Exception as e:
             q_err.add(q)
             print(f"[{watch.get('name','?')}] query {q!r} error: {e}", file=sys.stderr)
+
+    for i, q in enumerate(queries):
+        if i and delay:
+            time.sleep(delay)   # optional extra gap; the global throttle already spaces + jitters
+        run(q)
+    # A catalogue number with nothing under it any more: nothing for sale, or eBay renumbered the card.
+    # Its word searches make up for it, or the card's older listings would quietly drop out of sight.
+    def numbers(qs):
+        return {q.split()[0].lower() for q in qs if is_epid_query(q)}
+    lost = numbers(queries) - numbers(q_ok | q_err)
+    words = [q for q in watch.get("queries") or [watch.get("query")] if q and q not in queries][:2] if lost else []
+    API["extra"][watch.get("name")] = len(words)
+    if lost:
+        print(f"[{watch.get('name','?')}] nothing under {', '.join(sorted(lost))}: searching by words too")
+        for q in words:
+            run(q)
     out = _Results(merged.values())
     out.q_err = frozenset(q_err)
     # An EMPTY page only counts when another page of this fetch parsed items: a site-wide
@@ -1819,8 +1989,9 @@ def _percentile(values, pct):
     return vals[lo] + (vals[hi] - vals[lo]) * (k - lo)
 
 
-def active_asking_reference(listings, watch, wanted, pct=25, min_listings=8):
-    """Per-grade reference price from the ACTIVE listings we already scraped.
+def active_asking_reference(listings, watch, wanted, pct=25, min_listings=8, grade_of=None):
+    """Per-grade reference price from the ACTIVE listings we already scraped. (`grade_of(listing)` ->
+    its grade bucket, or None to leave it out; default: what the title says.)
 
     Sold comps are gated behind eBay sign-in, so this is the fallback signal. It
     costs zero extra requests — it reuses the listings this scan already fetched.
@@ -1852,11 +2023,11 @@ def active_asking_reference(listings, watch, wanted, pct=25, min_listings=8):
             continue
         if (is_lot(x["title"]) or is_bulk_or_sealed(x["title"])) and not allow_lots:
             continue
-        if not matches_filters(x["title"], require, exclude, match_any):
+        if not matches_filters(x["title"], require, exclude, match_any) and not catalog_match(x, watch):
             continue
         if not passes_language(x["title"], lang):
             continue
-        g = classify_grade(x["title"])
+        g = grade_of(x) if grade_of else classify_grade(x["title"])
         if g not in MARKET_GRADES or g not in wanted:
             continue
         if g == "ungraded" and is_played(x["title"]):
@@ -2032,8 +2203,38 @@ def db_connect():
         "  ts TEXT, watch TEXT, item_id TEXT, kind TEXT, grade TEXT, price REAL,"
         "  listed_at TEXT, latency_s REAL, via TEXT)"
     )
+    # Grades read from eBay's item details, for slabs whose title gives none (see listing_grade).
+    conn.execute("CREATE TABLE IF NOT EXISTS details (item_id TEXT PRIMARY KEY, grade TEXT, name TEXT, ts TEXT)")
     conn.commit()
     return conn
+
+
+def listing_grade(listing, conn, ask=True, save=True):
+    """(grade bucket, where it comes from: "title" or "details"). About 1 matching listing in 20 is a slab
+    whose title gives no grade: eBay's own "Graded" mark says so, and the item details say which grade
+    (one call, kept in seen.db; `ask` False: only if already known). Bucket None: not known yet.
+    Where the title gives a grade, the title counts."""
+    grade = classify_grade(listing["title"])
+    if not listing.get("slab") or not (grade == "ungraded"
+                                       or (grade == "other_graded" and not _ANY_GRADE.search(listing["title"]))):
+        return grade, "title"
+    row = conn.execute("SELECT grade FROM details WHERE item_id=?", (listing["item_id"],)).fetchone()
+    if row:
+        return row[0], "details"
+    found = listing.get("_details") or (api_details(listing) if ask else None)
+    if found:
+        listing["_details"] = found            # (asked once per pass at most)
+    if not found or found["gone"]:
+        return None, "details"
+    if save:
+        save_details(conn, listing["item_id"], found)
+    return found["grade"] or "other_graded", "details"
+
+
+def save_details(conn, item_id, found):
+    conn.execute("INSERT OR REPLACE INTO details (item_id, grade, name, ts) VALUES (?,?,?,?)",
+                 (item_id, found["grade"] or "other_graded", found["name"], datetime.now(timezone.utc).isoformat()))
+    conn.commit()
 
 
 def meta_get(conn, key, default=None):
@@ -2081,6 +2282,8 @@ def prune_seen(conn, days, keep_watches=()):
     conn.execute("DELETE FROM gone WHERE last_seen < ?",
                  ((now - timedelta(days=6 * days)).date().isoformat(),))
     conn.execute("DELETE FROM pings WHERE ts < ?", ((now - timedelta(days=6 * days)).isoformat(),))
+    # read again after a while, in case the seller corrected them
+    conn.execute("DELETE FROM details WHERE ts < ?", ((now - timedelta(days=2 * days)).isoformat(),))
     conn.execute(f"INSERT OR REPLACE INTO gone ({_SEEN_COLS}) SELECT {_SEEN_COLS} FROM seen "
                  f"WHERE {cond}", args)
     cur = conn.execute(f"DELETE FROM seen WHERE {cond}", args)
@@ -2181,6 +2384,8 @@ def _listing_type(listing):
     fmt = (listing.get("format") or "").lower()
     if bids:
         return f"🔨 Auction · {bids}"
+    if "also an auction" in fmt:
+        return "🏷️ Buy It Now (until the first bid)"     # eBay then takes the Buy It Now away
     if "best offer" in fmt:
         return "🏷️ Buy It Now · or Best Offer"
     if "buy it now" in fmt or "buy-it-now" in fmt:
@@ -2222,6 +2427,7 @@ _TITLE_CONDITION = re.compile(r"\b(NM[-/ ]?MT|NM\+?|near[\s-]*mint\+?|LP\+?|ligh
                               re.IGNORECASE)
 STALE_LISTING_HOURS = 6     # a "new" match listed longer ago than this is labelled an older listing
 JUST_LISTED_MINUTES = 20    # ...and one listed more recently is genuinely new, whatever query found it
+SELLER_WARN_PRICE = 100     # a ping warns about a seller with little or poor feedback from this price up
 TASK_NEW_CAP = 8            # new-listing pings per watch from one sweep page before the rest seed silently
 SWEEP_RETRY_SECONDS = 10    # a failed sweep is due again this soon, not a whole interval later
 
@@ -2234,6 +2440,27 @@ def _just_listed(listing, now=None):
         return False
     age = ((now or datetime.now(timezone.utc)) - la).total_seconds()
     return -300 <= age <= JUST_LISTED_MINUTES * 60
+
+
+def details_notes(found, grade, named=True):
+    """Lines for a price-target ping from eBay's item details `found` (see api_details; None = not read)
+    -> (lines, doubtful). `named`: the title itself gives the grade."""
+    if not found:
+        return [], not named
+    label, lines, doubt = GRADE_LABELS.get(grade, grade), [], not named
+    if found["gone"]:
+        lines.append("⚠️ **Probably gone already**: eBay shows none left")
+    elif named and found["grade"] is None:
+        lines.append(f"⚠️ **The title says {label}, but eBay has it as an ungraded card**: check the photo")
+        doubt = True
+    elif named and found["grade"] != grade:
+        lines.append(f"⚠️ **The title says {label}, eBay's item details say {found['name']}**: check the photo")
+        doubt = True
+    if found["cert"]:
+        link = (f"[{found['cert']}](https://www.psacard.com/cert/{found['cert']})"
+                if found["name"].startswith("PSA") and found["cert"].isdigit() else found["cert"])
+        lines.append(f"Certificate {link} (entered by the seller)")
+    return lines, doubt
 
 
 def send_discord(webhook_url, watch_name, listing, grade,
@@ -2294,7 +2521,8 @@ def send_discord(webhook_url, watch_name, listing, grade,
                else "new listing")
         author = f"🔔  Price target hit ({how}) · {watch_name}"
         foot = "eBay · price target"
-        content = f"🔔 {price}{ship_bit} · {label} · {under_bit}" + tail
+        content = (f"🔔 {price}{ship_bit} · {label} · "
+                   + ("CHECK THE PHOTO · " if listing.get("_unsure") else "") + under_bit + tail)
         headline = f"## {price}" + (f"  ·  _{shipping}_" if shipping else "") + "\n" if price != "N/A" else ""
     elif event == "below_market":
         color = 0xF39C12  # amber "deal"
@@ -2336,13 +2564,22 @@ def send_discord(webhook_url, watch_name, listing, grade,
     warn_line = ("⚠️ **Unusually cheap** ({:.0f}% of {}) — check the photos, title and seller first\n"
                  .format(cur_low / market_price * 100, ref_word)
                  if (market_price and cur_low is not None and cur_low <= 0.5 * market_price) else "")
+    # From the API (never stored): the seller's feedback score and share of positive ratings.
+    score, positive = listing.get("feedback") or (None, None)
+    if score is not None and cur_low is not None and cur_low >= SELLER_WARN_PRICE:
+        if score < 10:
+            warn_line += f"⚠️ **Seller with almost no history** (feedback score {score})\n"
+        elif positive < 95:
+            warn_line += f"⚠️ **Seller with only {positive:g}% positive feedback**\n"
+    notes = "".join(f"{n}\n" for n in listing.get("_notes") or ())
 
     description = (
         f"{headline}"
         f"{target_line}"
         f"{deal_line}"
         f"{warn_line}"
-        f"{emoji} **{label}**" + (f"  ·  {company}" if grade != "ungraded" else "") + "\n\n"
+        f"{emoji} **{label}**" + (f"  ·  {company}" if grade != "ungraded" else "") + "\n"
+        f"{notes}\n"
         f"**[View listing on eBay  ↗]({url})**"
     )
 
@@ -2358,6 +2595,8 @@ def send_discord(webhook_url, watch_name, listing, grade,
         fields.append({"name": "Condition (title)", "value": cond.group(0)[:40], "inline": True})
     if listing.get("location") and canon_region(listing["location"]) != "US":
         fields.append({"name": "Location", "value": f"📍 {listing['location'][:78]}", "inline": True})
+    if score is not None:
+        fields.append({"name": "Seller feedback", "value": f"{score:,} ({positive:g}% positive)", "inline": True})
     if listed_at:   # Discord renders <t:..:R> as "3 minutes ago" in the reader's own time
         fields.append({"name": "Listed", "value": f"<t:{int(listed_at.timestamp())}:R>", "inline": True})
     if market_price:
@@ -2494,6 +2733,10 @@ EGRESS = {"country": None}
 PRIO_CLOCK = {"at": None}
 # When each fast task (sweep / price band, keyed like scan_tasks()) last ran (time.monotonic()).
 TASK_CLOCK = {}
+# API mode, per sweep (same keys): {"window": seconds its date filter reaches back, "ok_at": its last good run}.
+SWEEP_STATE = {}
+# API mode, per price band: how often it ran, to take turns between its searches (see scan_tasks).
+BAND_TURNS = Counter()
 # CI hard stop for a pass (time.monotonic()), set by main's loop: past it a pass starts no further
 # watch or task. The loop only starts a full pass that the previous pass's duration says fits, so
 # a pass slower than that one (a 403 storm, a slower pace) could otherwise overrun the workflow
@@ -2555,15 +2798,45 @@ def scan_tasks(cfg):
                 params = {"LH_BIN": "1", "_sop": "15", "_ipg": "240", "_udhi": f"{rule['below']:.2f}"}
                 if float(floor) > 0:
                     params["_udlo"] = f"{float(floor):.2f}"
+                # On the API the runs alternate between those words and the card's catalogue number(s) with the
+                # grade eBay has in the item details: each finds slabs the other can't see.
+                cat = w.get("catalog") if isinstance(w.get("catalog"), dict) else {}
+                only = f" {rule['grade']}" if rule.get("grade") in ("psa10", "psa9", "bgs10", "bgs9.5", "cgc10") else ""
                 tasks.append({"key": f"band:{name}:{rule.get('grade') or '*'}:{rule['below']:g}", "kind": "band",
                               "every": every_b, "rank": 1, "query": q, "watches": [name], "params": params,
-                              "rule": rule})
+                              "api_queries": [q] + [f"epid:{e}{only}" for e in cat.get("epids") or ()], "rule": rule})
     return sorted(tasks, key=lambda t: t["rank"])
 
 
 def task_every(t):
     """A task's interval in force (API mode stretches it when today's calls run short)."""
     return t["every"] * API["pace"]
+
+
+def sweep_window(t):
+    """API mode: how many seconds back a sweep's date filter reaches, or None for a plain newest-first search.
+
+    The API's "newly listed" order goes by the day an item was FIRST listed, so a relisted card sits far down,
+    past the 200 results a search returns; its date filter goes by the current listing. Timed on 2026-12-24
+    (121 new listings in 25 min): the dated search showed all of them, the plain one missed the 19 relisted
+    ones and found nothing extra. Plain are only a process's first run of a sweep (which seeds a new sweep's
+    backlog too) and one after a gap longer than the window covers."""
+    st = SWEEP_STATE.get(t["key"])
+    if not st:
+        return None
+    back = max(st["window"], 2 * task_every(t) + API_LAG)
+    return back if time.monotonic() - st["ok_at"] <= back - API_LAG else None
+
+
+def sweep_answered(t, back, total):
+    """Remember a sweep's good run. A window holding more listings than one search returns shrinks, a quiet
+    one grows back."""
+    st = SWEEP_STATE.setdefault(t["key"], {"window": float(API_WINDOW)})
+    st["ok_at"] = time.monotonic()
+    if back and total > 0.9 * API_PAGE:
+        st["window"] = 0.7 * back * API_PAGE / total
+    elif back and total < 0.5 * API_PAGE:
+        st["window"] = min(float(API_WINDOW), 1.5 * st["window"])
 
 
 def task_due(t, now=None):
@@ -2589,7 +2862,7 @@ BL_MAX_BLOCKED = 3
 # already up (grade buckets, title normalisation, the lot/sealed/played/language gates). It is part
 # of every watch's rules signature, so each watch re-baselines silently (as after a config rules
 # edit) instead of pinging old listings as new. Code changes used to slip past flt_sig entirely.
-MATCHER_VERSION = "2026-11-07"
+MATCHER_VERSION = "2026-12-24"
 
 # After a gap this long without any listings from eBay (a block, a stopped monitor), whatever was
 # posted meanwhile is a backlog, not news: ~150 pings a day x the length of the gap, all at once.
@@ -2613,7 +2886,9 @@ def resume_mark(conn, now=None):
 # Bump when the asking/sold REFERENCE definition changes (v2: played copies excluded, pool
 # limited to the alertable region): the next full scan re-baselines already-seen listings'
 # below-flags silently, so a shifted reference can't ping a batch of old listings at once.
-ASK_BASELINE_VERSION = "2"
+# (v3, 2026-12-24: slabs whose title gives no grade no longer count as raw copies, and each watch's
+# API searches cover nearly all of its listings instead of about half.)
+ASK_BASELINE_VERSION = "3"
 
 
 def _sig_marks(sig):
@@ -2933,6 +3208,24 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                          (now_.isoformat(timespec="seconds"), name, lst["item_id"], kind, grade, lst.get("price_low"),
                           la.isoformat() if la else None, (now_ - la).total_seconds() if la else None,
                           task["kind"] if task else "own"))
+
+        def _target_rule(grade, price, by_number):
+            """The price target this listing hits. One matched by its catalogue number alone counts only from 40%
+            of the target up (like the price bands): a cheap other card filed under the wrong number is likelier."""
+            rule = price_alert_hit(price_alerts, grade, price)
+            return None if (rule and by_number and price < 0.4 * rule["below"]) else rule
+
+        def _check_target(lst, grade, grade_from):
+            """Right before a price-target ping: compare it with eBay's item details (one call) and add the
+            certificate number or a warning. False: the title gives no grade and the details, read again, no
+            longer give this one."""
+            found = lst.pop("_details", None) or api_details(lst)
+            if found and grade_from == "details" and found["grade"] and found["grade"] != grade:
+                save_details(conn, lst["item_id"], found)
+                return False
+            lines, doubt = details_notes(found, grade, named=grade_from == "title") if api_enabled() else ([], False)
+            lst["_notes"], lst["_unsure"] = lst.get("_notes", []) + lines, lst.get("_unsure") or doubt
+            return True
         lang_pref = watch.get("language", "english")
         require = watch.get("require", [])
         exclude = watch.get("exclude", [])
@@ -2976,6 +3269,8 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             + ([] if exclude_played else ["keep_played"])
             # ...and so does a matcher CODE change (MATCHER_VERSION)
             + [MATCHER_VERSION]
+            # (a string: _sig_marks takes a signature's first object for the marks)
+            + (["catalog " + json.dumps(watch["catalog"], sort_keys=True, default=str)] if watch.get("catalog") else [])
             + ([sig_marks] if sig_marks else []),
             sort_keys=True, default=str)
         _flt_prev = meta_get(conn, flt_key)
@@ -3018,8 +3313,10 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             except (ValueError, TypeError, AttributeError):
                 return {}
         if task is None:
-            asking_ref = active_asking_reference(ref_pool, watch, wanted,
-                                                 pct=cfg_ask_pct, min_listings=cfg_ask_min)
+            # (Slabs with no grade in the title are looked up here already: left out of a first pass, they
+            # shifted the reference in the second one and old listings pinged as "below asking".)
+            asking_ref = active_asking_reference(ref_pool, watch, wanted, pct=cfg_ask_pct, min_listings=cfg_ask_min,
+                                                 grade_of=lambda x: listing_grade(x, conn, save=not dry_run)[0])
             # The reference comes from the pinned queries (the whole window for a fixed watch). When
             # one of them failed this pass (a 403 that outlasted every retry, ~5% of searches) the
             # pool was partial or empty, and storing that wiped the reference this watch's sweeps
@@ -3075,10 +3372,20 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             if not all_regions and not passes_region(lst.get("location"), regions, allow_unknown_region):
                 gate_rej["region:" + (canon_region(lst.get("location")) or "unknown")] += 1
                 continue
+            by_number = False
             if not matches_filters(lst["title"], require, exclude, match_any):
-                gate_rej["title filters"] += 1
-                continue
-            grade = classify_grade(lst["title"])
+                by_number = catalog_match(lst, watch)
+                if not by_number:
+                    gate_rej["title filters"] += 1
+                    continue
+            # A slab whose title gives no grade: item details are only read for one that passes the other gates.
+            ask = passes_language(lst["title"], lang_pref) and price_ok(lst["price_low"], watch)
+            grade, grade_from = listing_grade(lst, conn, ask=ask, save=not dry_run)
+            if grade is None:
+                if ask:
+                    gate_rej["grade not known yet"] += 1
+                    continue                          # not recorded: the next pass asks again
+                grade, grade_from = classify_grade(lst["title"]), "title"
             if grade not in wanted:
                 gate_rej["grade"] += 1
                 continue
@@ -3099,6 +3406,13 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                         and p is not None and 0.5 * lo <= p < lo):
                     gate_rej["price window"] += 1
                     continue
+            if task is not None and task["kind"] == "band" and grade != (task["rule"].get("grade") or grade):
+                gate_rej["grade"] += 1
+                continue          # its title gives no grade, and its details another one than the target's
+            lst["_notes"] = (["📇 The title doesn't give the card's number: matched by eBay's catalogue number"]
+                             if by_number else []) + (["🔎 The title doesn't give the grade: this is what eBay's "
+                                                       "item details say"] if grade_from == "details" else [])
+            lst["_unsure"] = by_number or grade_from == "details"
             matched += 1
             matched_q.update(lst.get("_q") or ())
 
@@ -3113,8 +3427,11 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                 mkt = None
             # Asking-based references need a wider gap than real sold comps.
             eff_below_pct = below_pct if mkt_kind == "sold" else below_ask_pct
+            # The API prices a listing with several options at whichever one fits the search, so the
+            # same listing "costs" $2 in one search and $6 in the next: no basis for a drop or a deal.
+            options = MULTI_OPTION in (cur_str or "")
             # A seller-declared played/damaged raw copy is never a "deal" vs clean copies.
-            below = bool(mkt and cur is not None
+            below = bool(mkt and cur is not None and not options
                          and mkt * below_floor <= cur < mkt * (1 - eff_below_pct / 100)
                          and not (grade == "ungraded" and is_played(lst["title"])))
             # Price targets are absolute USD thresholds, but price_low is in the
@@ -3127,7 +3444,7 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             if item_id in seen_prices:
                 ref_price, ref_str, ref_below = seen_prices[item_id]
                 if dry_run:
-                    if (ref_price is not None and cur is not None
+                    if (ref_price is not None and cur is not None and not options
                             and cur <= ref_price * (1 - drop_pct / 100)
                             and (ref_price - cur) >= drop_min):
                         pct = round((ref_price - cur) / ref_price * 100)
@@ -3139,6 +3456,9 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                         print(f"[DRY][TARGET] [{name}] {cur_str} < {_fmt_price(_par['below'])}  {lst['url']}")
                     continue
                 refresh_ids.append(item_id)   # observed today -> keep alive from pruning
+                # An old listing whose real grade is only read now because the rules changed is recorded like
+                # any other backlog. (Known "raw" copies are PSA 9s and 10s since item details are read.)
+                regraded = filters_changed and seen_grade.get(item_id) not in (None, grade)
                 if seen_grade.get(item_id) != grade:   # keep the stored bucket current (title edits)
                     conn.execute("UPDATE seen SET grade=? WHERE watch=? AND item_id=?", (grade, name, item_id))
                     seen_grade[item_id] = grade
@@ -3163,15 +3483,17 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                 # drop / 🔥 below-market message now or next scan), then continue. The flag
                 # re-arms only when the price later rises back above target — safe to clear
                 # because the threshold is fixed (unlike the jittery below-market ref).
-                pa_rule = price_alert_hit(price_alerts, grade, pa_cur)
+                pa_rule = _target_rule(grade, pa_cur, by_number)
                 prior_pa = pa_flags.get(item_id, 0)
                 # A sighting priced in another currency can't be compared (pa_cur None): keep the
                 # flag as it was. Clearing it re-armed the target, so the next USD sighting of the
                 # same, unchanged price @mentioned again.
                 new_pa = (1 if pa_rule else 0) if pa_cur is not None else prior_pa
-                pa_cross = bool(pa_rule and not prior_pa and not pa_bl)
+                pa_cross = bool(pa_rule and not prior_pa and not pa_bl and not regraded)
                 if pa_cross and resumed and pass_backlog[name] >= 3:
                     pa_cross = False       # cut during a long gap, past the cap: just record it (below)
+                if pa_cross and not _check_target(lst, grade, grade_from):
+                    continue               # its details name another grade by now: the next pass takes it up
                 if pa_cross:
                     thr = pa_rule["below"]
                     sent_ok = True
@@ -3232,7 +3554,7 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                         seen_prices[item_id] = (cur, cur_str, nb)           # the price is unchanged
                     continue
                 # (1) price drop?
-                if cur <= ref_price * (1 - drop_pct / 100) and (ref_price - cur) >= drop_min:
+                if not options and cur <= ref_price * (1 - drop_pct / 100) and (ref_price - cur) >= drop_min:
                     pct = round((ref_price - cur) / ref_price * 100)
                     old_str = ref_str or _fmt_price(ref_price)
                     if not webhook or webhook.startswith("PASTE_"):
@@ -3306,7 +3628,7 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             # @mention folded into its "new listing" alert (one message, not a separate
             # ping) and is recorded as already-alerted so it won't re-ping later. During
             # the pa_baseline pass we still record the flag but suppress the @mention.
-            pa_rule = price_alert_hit(price_alerts, grade, pa_cur)
+            pa_rule = _target_rule(grade, pa_cur, by_number)
             pa_hit = 1 if pa_rule else 0
             pa_mention = pa_rule.get("mention") if (pa_rule and not pa_bl) else None
             pa_thr = pa_rule["below"] if (pa_rule and not pa_bl) else None
@@ -3355,6 +3677,9 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                 # OR one surfaced only by a query this watch has never run.
                 to_seed.append((name, item_id, grade, now_iso, cur, cur_str, today,
                                 1 if (below or resumed) else 0, pa_hit))
+                continue
+            if pa_mention and not _check_target(lst, grade, grade_from):
+                seen_prices.pop(item_id, None)
                 continue
             if not webhook or webhook.startswith("PASTE_"):
                 print(f"[{ts}] [{name}] NEW {GRADE_LABELS[grade]} {cur_str}"
@@ -3495,19 +3820,30 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
     def _band_hit(t, x):
         rule, p = t["rule"], x.get("price_low")
         return (under_target(rule, p) and x.get("currency") in (None, "USD") and not is_price_range(x.get("price_str"))
-                and (not rule.get("grade") or classify_grade(x["title"]) == rule["grade"]))
+                # (None: a slab whose title gives no grade. Its details are read once it passes the other gates.)
+                and (not rule.get("grade") or listing_grade(x, conn, ask=False)[0] in (rule["grade"], None)))
 
     def _run_task(t):
         TASK_CLOCK[t["key"]] = time.monotonic()
         task_runs[t["kind"]] += 1
         try:
-            query = t.get("api_query", t["query"]) if api_enabled() else t["query"]
-            res = fetch_listings(domain, query, params=t["params"])
+            query, params, back = t["query"], t["params"], None
+            if api_enabled() and t["kind"] == "sweep":
+                query, back = t.get("api_query", query), sweep_window(t)
+                if back:                       # only what went up lately, relisted cards included
+                    since = datetime.now(timezone.utc) - timedelta(seconds=back)
+                    params = {**params, "_since": since.strftime("%Y-%m-%dT%H:%M:%SZ")}
+            elif api_enabled() and t.get("api_queries"):
+                query = t["api_queries"][BAND_TURNS[t["key"]] % len(t["api_queries"])]
+                BAND_TURNS[t["key"]] += 1
+            res = fetch_listings(domain, query, params=params)
             # eBay pads thin results with "fewer words" near-misses, so a real sweep / band page
             # can be mostly padding: only a page with (almost) nothing on-topic is a soft-block.
             ok = bool(getattr(res, "page_ok", False)) and not _irrelevant_page(query, res, min_frac=0.05)
-            if ok and not res and t["kind"] == "sweep":
-                empty_sweeps.add(query)        # hundreds of listings match each: its wording isn't understood
+            if ok and t["kind"] == "sweep":
+                sweep_answered(t, back, getattr(res, "total", 0))
+                if not res and not back:
+                    empty_sweeps.add(query)    # hundreds of listings match each: its wording isn't understood
         except EbayBlocked:
             res, ok = [], False                    # skipped while eBay refuses every search (quietly)
         except Exception as e:
@@ -3877,7 +4213,7 @@ _WATCH_KEYS = {"name", "query", "queries", "require", "match_any", "exclude", "g
                "allow_auctions", "allowed_regions", "allow_unknown_region", "all_regions",
                "price_drop_pct", "price_drop_min", "below_market_pct", "below_market_floor",
                "below_ask_pct", "reference_override", "rotate_queries", "max_queries", "exclude_played",
-               "price_band_query", "price_band_floor"}
+               "price_band_query", "price_band_floor", "api_queries", "catalog"}
 _WATCH_LANGS = {"english", "any", "japanese", "chinese", "korean"}
 # Numeric settings: a string here ("500", "5%") raises mid-scan.
 _NUMERIC_KEYS = ("min_price", "max_price", "price_drop_pct", "price_drop_min", "below_market_pct",
@@ -4008,6 +4344,27 @@ def _validate_watch(w, tag, valid_grades, warnings):
     for r in w.get("allowed_regions", []):
         if canon_region(r) in (None, "OTHER"):
             warnings.append(f"{tag}: unrecognized region {r!r} (use US/CA)")
+    aq = w.get("api_queries")
+    if aq is not None and (not isinstance(aq, list) or not aq or any(not isinstance(q, str) or not q.strip() for q in aq)):
+        warnings.append(f"{tag}: 'api_queries' must be a list of searches")
+    for q in (aq if isinstance(aq, list) else []) + (w.get("queries") or []):
+        if isinstance(q, str) and q.lower().startswith("epid:") and not (q in (aq or []) and is_epid_query(q)):
+            warnings.append(f"{tag}: {q!r}: a catalogue-number search belongs in 'api_queries' and is written "
+                            "'epid:123', 'epid:123 raw' or 'epid:123 grade:10|9.5'")
+    cat = w.get("catalog")
+    if cat is not None:
+        good = isinstance(cat, dict)
+        if not good or not cat.get("epids") or any(not str(e).isdigit() for e in cat["epids"]) or isinstance(cat["epids"], str):
+            warnings.append(f"{tag}: 'catalog' needs \"epids\", a list of eBay catalogue numbers")
+        if not good or not isinstance(cat.get("title"), list) or not cat["title"]:
+            warnings.append(f"{tag}: 'catalog' needs \"title\", the words a title must still have (it is ignored without)")
+        if good and cat.get("number") is not None and not str(cat["number"]).isdigit():
+            warnings.append(f"{tag}: 'catalog' \"number\"={cat['number']!r} must be the card's own number, digits only")
+        if good and (_bad_number(cat.get("min_price")) or not isinstance(cat.get("not", []), list)):
+            warnings.append(f"{tag}: 'catalog' \"min_price\" must be a number and \"not\" a list")
+        for k in cat if good else ():
+            if k not in ("epids", "title", "number", "not", "min_price") and not k.startswith("_"):
+                warnings.append(f"{tag}: 'catalog': unknown key {k!r} is ignored (typo?)")
 
 
 def _validate_api(cfg, watches, warnings):
@@ -4026,7 +4383,7 @@ def _validate_api(cfg, watches, warnings):
     given = [k for k in ("EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET") if os.environ.get(k, "").strip()]
     if len(given) == 1:
         warnings.append(f"only {given[0]} is set: eBay's API needs both keys, so it stays off")
-    searches = [(w.get("name"), q) for w in watches for q in watch_queries(w)]
+    searches = [(w.get("name"), q) for w in watches for q in (w.get("api_queries") or watch_queries(w))]
     searches += [(w.get("name"), w["price_band_query"]) for w in watches if w.get("price_band_query")]
     searches += [(f"sweep #{i}", sw.get("api_query") or sw.get("query")) for i, sw in enumerate(cfg.get("sweeps") or [])
                  if isinstance(sw, dict)]
@@ -4287,6 +4644,8 @@ def main():
             return max(600.0 if api_enabled() else interval, last_full_dur)
         PRIO_CLOCK["at"] = None
         TASK_CLOCK.clear()
+        SWEEP_STATE.clear()
+        BAND_TURNS.clear()
         task_list = scan_tasks(cfg)   # sweeps / price bands: run inside full passes, and between them
         full_starts = []
         full_passes = prio_passes = task_scans = clean_fulls = fail_streak = 0

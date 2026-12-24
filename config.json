@@ -17,6 +17,7 @@
   "allowed_regions": ["US", "CA"],
   "allow_unknown_region": false,
   "prune_days": 30,
+  "_api_queries_note": "Searches on eBay's official API (2026-12-24): each card's \"api_queries\" all run in every full pass instead of \"queries\". \"epid:N\" is a search by eBay's catalogue number: every listing its seller filed under that card, whatever the title says (up to 600); \"epid:N raw\" only raw copies, \"epid:N grade:10|9.5\" only slabs of those grades. Measured on 3,220 matching live listings: these searches (about 2 calls per card) return 98% of them every pass; the rotating \"queries\", just as many calls, returned 56% every pass and 23% never. \"catalog\": the numbers under which a listing is this card even if its title rules don't match (only with the card's name in the title and no other card number; numbers sellers often misuse are left out).",
   "_sweeps_note": "Grouped searches (2026-10-18) for near-instant pings: each sweep is ONE eBay OR search, newest first, 240 results, Buy It Now only, whose results go through every listed watch's own rules. A sweep holding a price-target watch runs every sweep_priority_interval_seconds, the rest every sweep_interval_seconds; price bands (each price_alerts rule: price_band_query, Buy It Now, between the floor and the target) every price_band_interval_seconds catch OLD listings cut under a target; they only ever raise target pings. Full passes of every watch's own queries run in the remaining request budget. Terms are names every genuine title carries (eBay returns NOTHING past ~10 OR alternatives: 10 worked, 12 gave 0 results on 2026-10-18); measure changes with corpus.yml ab_mode=sweeps. 2026-10-21: eBay itself shows a new listing in search ~3.2 min after it goes live (tools/fresh_probe.py: same for every URL variant, no cache to bust), so the monitor's own share is the wait for the next sweep; 4 groups, all every 30 s, keep that ~30 s for every watch (6 groups at 30/60 s left the 60 s ones ~55 s behind, the request budget running ~5 sweeps a minute).",
   "sweep_interval_seconds": 30,
   "sweep_priority_interval_seconds": 30,
@@ -38,6 +39,11 @@
         "luffy st26-005 adventure island",
         "monkey d luffy st26-005 foil"
       ],
+      "api_queries": [
+        "luffy st26-005 sp",
+        "epid:19091806417"
+      ],
+      "catalog": {"epids": ["19091806417"], "title": ["luffy"], "number": "5"},
       "rotate_queries": true,
       "max_queries": 3,
       "_rotation_note": "Rotation on (2026-11-07, owner's request) with max_queries 3: the first two searches keep running every scan (the second feeds the asking reference or finds many listings the first misses); the rest, never run before, rotate through the third slot (+1 request per scan).",
@@ -54,6 +60,12 @@
       "queries": [
         "luffy op05-119 manga art",
         "luffy op05-119 sec alternate art"
+      ],
+      "api_queries": [
+        "epid:4072908229 raw",
+        "epid:4072908229 grade:10|9.5",
+        "epid:9072900152",
+        "epid:7072918168"
       ],
       "match_any": [["op05-119", ["alt", "manga", "parallel"]], ["luffy", ["awakening of new era", "awakening of the new era", "op05"], ["alt art 119", "art 119", "manga"]]],
       "_match_note": "Both signatures need the ART (alt / manga / parallel): a bare op05-119 is also the regular-art SEC and its PRB01 reprint, whose PSA/BGS 10 slabs ($110-170) cleared the $100 floor. 2nd signature = PSA's alt-art label form ('2023 ONE PIECE OP05-AWAKENING OF THE NEW ERA ALT ART #119 MONKEY D. LUFFY PSA 10'), number anchored to 'art' so a cert/pop number can't satisfy it; a label without 'ALT ART' is the regular SEC (2026-10-18 corpus: +4 alt/manga slabs found, -4 regular-art slabs).",
@@ -72,6 +84,10 @@
         "one piece day dallas 2025 luffy promo",
         "monkey d luffy one piece day dallas promo st10-006",
         "luffy st10-006 dallas promo gear 5"
+      ],
+      "api_queries": [
+        "luffy st10-006 one piece day dallas",
+        "one piece day dallas 2025 luffy promo"
       ],
       "rotate_queries": true,
       "max_queries": 3,
@@ -98,6 +114,11 @@
         "pokemon giratina v 186/196 lost origin",
         "giratina v lost origin psa 10"
       ],
+      "api_queries": [
+        "giratina v 186/196 lost origin",
+        "epid:6056229957"
+      ],
+      "catalog": {"epids": ["6056229957"], "title": ["giratina"], "number": "186"},
       "_search_review_note": "2026-10-18 search review: 'giratina v 186/196 lost origin' returns a superset of the old first query (10 vs 4 listings under 72 h), so it is pinned; 'giratina v lost origin psa 10' catches '#186 FULL ART/GIRATINA V' slab titles.",
       "rotate_queries": true,
       "_rotate_note": "queries[0] (best per-pass coverage, measured on the 2026-09 corpus) runs every scan; the second slot rotates through the rest, so every phrasing (incl. the PSA-10 wording) is searched once per cycle at the same request count.",
@@ -130,6 +151,13 @@
         "pokemon mew ex 232/091 alt art paldean fates",
         "mew ex 232/091 psa 10"
       ],
+      "api_queries": [
+        "mew ex 232/091 paldean fates",
+        "mew ex 232/091 special illustration rare",
+        "epid:22065243991 raw",
+        "epid:22065243991 grade:10|9.5"
+      ],
+      "catalog": {"epids": ["22065243991"], "title": ["mew"], "number": "232", "not": ["216", "keychain", "case", "display"]},
       "_search_review_note": "2026-10-18 search review: 'mew ex 232/091 paldean fates' found 24 listings under 72 h vs 3 for the old first query, so it is pinned.",
       "rotate_queries": true,
       "_rotate_note": "queries[0] (best per-pass coverage, measured on the 2026-09 corpus) runs every scan; the second slot rotates through the rest, so every phrasing (incl. the PSA-10 wording) is searched once per cycle at the same request count.",
@@ -164,6 +192,12 @@
         "mewtwo mew gx tag team sm191 black star promo",
         "mewtwo and mew gx sm191 full art"
       ],
+      "api_queries": [
+        "mewtwo mew gx sm191 promo",
+        "epid:6043384793 raw",
+        "epid:6043384793 grade:10|9.5"
+      ],
+      "catalog": {"epids": ["6043384793"], "title": ["mewtwo", "mew"], "number": "191", "not": ["unified minds"]},
       "rotate_queries": true,
       "_search_review_note": "2026-10-18 search review: rotation runs the tail queries (one had 28 matches the first two never returned).",
       "_queries_note": "First two run every scan: the plain promo search was strongest for raw copies (21 raw + 15 PSA 10), the PSA search returned 54 PSA 10s. Queries avoid '&' (it's stripped by matching anyway).",
@@ -191,6 +225,12 @@
         "espeon deoxys sm240 psa 10",
         "espeon deoxys gx full art promo"
       ],
+      "api_queries": [
+        "espeon deoxys sm240",
+        "espeon deoxys black star promo",
+        "epid:17065736030"
+      ],
+      "catalog": {"epids": ["17065736030"], "title": ["espeon", "deoxys"], "number": "240", "not": ["unified minds"]},
       "rotate_queries": true,
       "_queries_note": "The number search is pinned (29 genuine copies on its first page in the 2026-11-06 probe; without 'gx' it beat 'espeon deoxys gx sm240', as some titles omit GX). The second slot rotates: 'black star promo' (the number-less titles), the PSA 10 search (slabs) and 'gx full art promo' (all its matches fit on one page, so it carries older raw copies). New listings mostly arrive through the espeon sweep. Queries avoid '&' (it's stripped by matching anyway).",
       "match_any": [
@@ -222,6 +262,11 @@
         "tyranitar v 155/163 psa 10",
         "tyranitar v psa 10"
       ],
+      "api_queries": [
+        "tyranitar v battle styles 155",
+        "epid:20046738238"
+      ],
+      "catalog": {"epids": ["20046738238"], "title": ["tyranitar v"], "number": "155"},
       "rotate_queries": true,
       "_queries_note": "eBay effectively IGNORES the number in 'tyranitar v 155/163' (2026-11-07 probe: 1 of its 60 newest results was a 155; '155' alone: 25 of 240), so the pinned query adds the set name: 'tyranitar v battle styles 155' returned 60/60 155s. The rotating slot: 'alt art battle styles' (59/60), the 155/163 PSA 10 search (slabs) and 'tyranitar v psa 10' (PSA label titles). New listings mostly arrive through the sweep.",
       "match_any": [
@@ -253,6 +298,11 @@
         "slowpoke psyduck gx 218/236 psa 10",
         "slowpoke psyduck gx alternate full art 218"
       ],
+      "api_queries": [
+        "slowpoke psyduck gx full art unified minds",
+        "epid:2336777921"
+      ],
+      "catalog": {"epids": ["2336777921"], "title": ["slowpoke", "psyduck"], "number": "218"},
       "rotate_queries": true,
       "_search_review_note": "2026-10-18 search review: rotation runs the PSA 10 tail query, the only one that returned the '#218 FULL ART' slabs.",
       "_queries_note": "First two run every scan: the number search, plus 'full art unified minds' (17 genuine 218 matches in the probe; it also catches PSA label titles that say '#218' instead of '218/236'). Queries avoid '&' (stripped by matching anyway).",
@@ -277,6 +327,12 @@
         "blastoise piplup gx alternate full art cosmic eclipse",
         "blastoise piplup gx full art cosmic eclipse"
       ],
+      "api_queries": [
+        "blastoise piplup gx 215/236",
+        "blastoise piplup gx full art cosmic eclipse",
+        "epid:21065737843"
+      ],
+      "catalog": {"epids": ["21065737843"], "title": ["blastoise", "piplup"], "number": "215"},
       "rotate_queries": true,
       "max_queries": 3,
       "_rotation_note": "Rotation on (2026-11-07, owner's request) with max_queries 3: the first two searches keep running every scan (the second feeds the asking reference or finds many listings the first misses); the rest, never run before, rotate through the third slot (+1 request per scan).",
@@ -304,6 +360,11 @@
         "magikarp wailord gx alternate art team up",
         "magikarp wailord gx full art team up"
       ],
+      "api_queries": [
+        "magikarp wailord gx full art team up",
+        "epid:22065732892"
+      ],
+      "catalog": {"epids": ["22065732892"], "title": ["magikarp", "wailord"], "number": "161"},
       "rotate_queries": true,
       "max_queries": 3,
       "_rotation_note": "Rotation on (2026-11-07, owner's request) with max_queries 3: the first two searches keep running every scan (the second feeds the asking reference or finds many listings the first misses); the rest, never run before, rotate through the third slot (+1 request per scan).",
@@ -331,6 +392,12 @@
         "rayquaza v alt art evolving skies swsh07",
         "rayquaza v 194/203 alternate full art"
       ],
+      "api_queries": [
+        "rayquaza v 194/203 evolving skies alternate art",
+        "rayquaza v 194/203 alt art",
+        "epid:21048930562"
+      ],
+      "catalog": {"epids": ["21048930562"], "title": ["rayquaza"], "number": "194", "not": ["vmax", "110"]},
       "rotate_queries": true,
       "_rotate_note": "queries[0] runs every scan; the second slot rotates through the rest (2026-10-18: 'pokemon rayquaza v 194/203 alt art evolving skies' found 62 matches incl. a BGS 10 and PSA 10s that the fixed first two never surfaced).",
       "match_any": [["rayquaza", "194/203"], ["rayquaza", "evolving skies", ["evolving skies 194", "art 194", "194 psa", "194 bgs", "194 cgc"]]],
@@ -351,6 +418,11 @@
         "rayquaza vmax alternate art evolving skies 218",
         "rayquaza vmax 218/203 alt art"
       ],
+      "api_queries": [
+        "rayquaza vmax 218/203 evolving skies",
+        "epid:9048921568"
+      ],
+      "catalog": {"epids": ["9048921568"], "title": ["rayquaza", "vmax"], "number": "218", "not": ["217", "111", "rainbow"]},
       "rotate_queries": true,
       "max_queries": 3,
       "_rotation_note": "Rotation on (2026-11-07, owner's request) with max_queries 3: the first two searches keep running every scan (the second feeds the asking reference or finds many listings the first misses); the rest, never run before, rotate through the third slot (+1 request per scan).",
@@ -360,7 +432,7 @@
       "_language_note": "english: German/French/Italian prints of Evolving Skies share the English number 218/203, so the number alone does not gate language. 'English NOT Japanese' style titles are still kept (negated mentions are stripped).",
       "language": "english",
       "_min_price_note": "$300 floor: genuine raw copies ask ~$1,000+ (an LP copy was $799); a $140 '218/203' listing seen on 2026-10-01 is fake/proxy or scam bait.",
-      "_price_alerts_note": "@mention when a PSA 10 lists under $1,500 (lowered from $1,900 on 2026-12-24 by request). Market that day, US and Canada Buy It Now: 36 PSA 10 asks, cheapest $1,705, median $2,375, so sub-$1,500 is ~12% under the cheapest ask. Item price in USD (shipping not included). Pings once per crossing, re-arms if the price rises back above target. Also puts this watch on the fast-poll priority tier.",
+      "_price_alerts_note": "@mention when a PSA 10 lists under $1,500 (lowered from $1,900 on 2026-12-24 by request). Market that day, US and Canada Buy It Now: 36 PSA 10 asks with the card number in the title, cheapest $1,705, median $2,375, and 41 more without it, cheapest $1,600, so sub-$1,500 is ~6% under the cheapest ask. Item price in USD (shipping not included). Pings once per crossing, re-arms if the price rises back above target. Also puts this watch on the fast-poll priority tier.",
       "price_band_query": "rayquaza vmax evolving psa 10",
       "price_alerts": [
         {"grade": "psa10", "below": 1500, "mention": "209187722575872000"}
@@ -378,6 +450,12 @@
         "rayquaza 3/17 holo rare pop series 1 promo",
         "2004 pokemon pop series 1 rayquaza 3/17 holo"
       ],
+      "api_queries": [
+        "rayquaza 3/17 pop series 1 holo",
+        "rayquaza 003/017 pop series 1",
+        "epid:2314420714 raw"
+      ],
+      "catalog": {"epids": ["2314420714"], "title": ["rayquaza"], "number": "3"},
       "rotate_queries": true,
       "_search_review_note": "2026-10-18 search review: 31% of genuine titles say '003/017' (the old second query was the first one + 'pokemon'); rotation also runs the tail query that found more matches than the first.",
       "match_any": [["rayquaza", ["3/17", "003/017"], ["pop series", "pop 1", "series 1", "pop 3/17", "pop 003/017"]],
@@ -399,6 +477,11 @@
         "rayquaza ex 123 full art dragons exalted",
         "2012 rayquaza ex 123/124 dragons exalted full art holo"
       ],
+      "api_queries": [
+        "rayquaza ex 123 full art dragons exalted",
+        "epid:10043376158"
+      ],
+      "catalog": {"epids": ["10043376158"], "title": ["rayquaza ex"], "number": "123"},
       "rotate_queries": true,
       "_rotation_note": "Rotation on (2026-11-07, owner's request): the first search runs every scan; the rest, some never run before, take turns in the second slot (no extra requests). The asking reference comes from the first search alone (same values in the 2026-11-07 corpus).",
       "match_any": [
@@ -420,6 +503,10 @@
         "rayquaza holo 144 promo psa 10",
         "pokemon nobunaga rayquaza 144",
         "rayquaza nobunaga's ambition promo japanese"
+      ],
+      "api_queries": [
+        "rayquaza 144/bw-p",
+        "epid:4079625304"
       ],
       "rotate_queries": true,
       "_queries_note": "queries[0] (the promo code: 21 of the 30 US/CA listings on its first page in the 2026-10-19 probe) runs every scan; the second slot rotates through the rest. The two label-form searches reach PSA's '... BLACK & WHITE PROMO #144 RAYQUAZA-HOLO' slabs, which the number search mostly misses (queries[0] + either one: 29-30 of 30 per pass). New listings come in through the P1 sweep ('rayquaza' is one of its OR terms).",
@@ -447,6 +534,10 @@
         "pokemon espeon no 196 neo discovery holo japanese",
         "espeon 196 遺跡をこえて"
       ],
+      "api_queries": [
+        "espeon 196 neo discovery japanese",
+        "epid:19073640838"
+      ],
       "rotate_queries": true,
       "match_any": [
         ["espeon", "196", ["crossing the ruins", "neo discovery", "neo2"]],
@@ -467,6 +558,9 @@
         "karens umbreon 091/141",
         "karens umbreon vs japanese holo",
         "karens umbreon 091 1st edition"
+      ],
+      "api_queries": [
+        "karens umbreon vs japanese holo"
       ],
       "rotate_queries": true,
       "max_queries": 3,
@@ -492,6 +586,9 @@
         "growlithe vending series iii glossy old back",
         "ガーディ vending series 3 グロース"
       ],
+      "api_queries": [
+        "epid:6074888257"
+      ],
       "rotate_queries": true,
       "_search_review_note": "2026-10-18 search review: rotation runs 'vending series iii', which alone surfaced a $15,600 '#58 GROWLITHE PSA 10'.",
       "require": ["growlithe", "vending", ["series 3", "series iii", "58"]],
@@ -514,6 +611,9 @@
         "pokemon squirtle minimum pack 007/018 japanese holo",
         "ポケモン ゼニガメ マクドナルド 007/018"
       ],
+      "api_queries": [
+        "epid:10074487407"
+      ],
       "rotate_queries": true,
       "_rotation_note": "Rotation on (2026-11-07, owner's request): the first search runs every scan; the rest, some never run before, take turns in the second slot (no extra requests). The asking reference comes from the first search alone (same values in the 2026-11-07 corpus).",
       "match_any": [["squirtle", "007/018"], ["squirtle", "mcdonald", "007"]],
@@ -534,6 +634,12 @@
         "espeon 1/75 neo discovery unlimited holo rare",
         "espeon neo discovery 1st edition 1/75 holo"
       ],
+      "api_queries": [
+        "espeon 1/75 neo discovery holo rare",
+        "epid:9043371068",
+        "epid:3043379987"
+      ],
+      "catalog": {"epids": ["9043371068", "3043379987"], "title": ["espeon"], "number": "1", "not": ["20"]},
       "rotate_queries": true,
       "_rotation_note": "Rotation on (2026-11-07, owner's request) with max_queries 4: the two raw searches and the PSA 9 search keep running every scan (they feed the asking references); the two older tail searches, never run before, rotate through the fourth slot (+1 request per scan).",
       "_search_review_note": "2026-10-18 search review: the never-run 'espeon 1/75 neo discovery holo rare' found 10 of 16 recent listings, so it replaces the narrower '...unlimited...' as the second query (the PSA 9 search stays third, every scan).",
@@ -559,6 +665,12 @@
         "pokemon lugia neo genesis 9/111",
         "lugia neo genesis holo psa cgc"
       ],
+      "api_queries": [
+        "lugia 9/111 neo genesis holo rare",
+        "lugia neo genesis holo rare 1st edition",
+        "epid:21043375737 raw"
+      ],
+      "catalog": {"epids": ["21043375737", "22043374197"], "title": ["lugia"], "number": "9", "min_price": 60, "not": ["sticker"]},
       "rotate_queries": true,
       "_rotate_note": "queries[0] runs every scan; the second slot rotates through the rest (2026-10-18: 'lugia neo genesis holo psa cgc' surfaced 6 matches the fixed first two never did). 'No. 249' (Lugia's dex number) is how the Japanese Neo Genesis print is titled, hence the excludes.",
       "require": ["lugia", "neo genesis"],
@@ -578,6 +690,10 @@
         "lugia 4th season subscription promo japanese 2006",
         "pokemon lugia ex 031/play players club promo",
         "ルギアex 031/PLAY プレイヤーズ 2006"
+      ],
+      "api_queries": [
+        "lugia 4th season subscription promo japanese 2006",
+        "epid:22074477833"
       ],
       "rotate_queries": true,
       "_rotation_note": "Rotation on (2026-11-07, owner's request): the first search runs every scan; the rest, some never run before, take turns in the second slot (no extra requests). The asking reference comes from the first search alone (same values in the 2026-11-07 corpus).",
@@ -603,6 +719,12 @@
         "squirtle deck vhs intro pack squirtle 1999",
         "ゼニガメ イントロパック 007 squirtle deck"
       ],
+      "api_queries": [
+        "epid:13074560649",
+        "epid:4074569569",
+        "epid:27074571390",
+        "epid:15074570167"
+      ],
       "rotate_queries": true,
       "_rotation_note": "Rotation on (2026-11-07, owner's request): the first search runs every scan; the rest, some never run before, take turns in the second slot (no extra requests). The asking reference comes from the first search alone (same values in the 2026-11-07 corpus).",
       "match_any": [
@@ -626,6 +748,11 @@
         "1999 pokemon japanese squirtle deck wartortle",
         "wartortle squirtle deck vhs intro pack 008"
       ],
+      "api_queries": [
+        "1999 pokemon japanese squirtle deck wartortle",
+        "epid:24074563146",
+        "epid:4074569568"
+      ],
       "rotate_queries": true,
       "_rotation_note": "Rotation on (2026-11-07, owner's request): the first search runs every scan; the rest, some never run before, take turns in the second slot (no extra requests). The asking reference comes from the first search alone (same values in the 2026-11-07 corpus).",
       "require": ["wartortle", ["squirtle deck", "intro pack", "intro deck", "vhs"]],
@@ -646,6 +773,10 @@
         "light arcanine no.059 holo japanese 2001",
         "pokemon japanese light arcanine neo destiny holo rare"
       ],
+      "api_queries": [
+        "light arcanine 059 neo destiny japanese",
+        "epid:8074363672"
+      ],
       "rotate_queries": true,
       "require": ["light arcanine", ["059", "no.59", "no. 59", "holo 59", "arcanine 59", "59 holo", "darkness and to light", "darkness, and to light", "darkness & to light", "neo 4"]],
       "exclude": ["12/105"],
@@ -664,6 +795,9 @@
         "houndoom h11/h32 aquapolis 2003 pokemon",
         "pokemon aquapolis houndoom holo e-reader",
         "houndoom aquapolis #h11 holo rare"
+      ],
+      "api_queries": [
+        "houndoom aquapolis h11 holo"
       ],
       "rotate_queries": true,
       "_rotation_note": "Rotation on (2026-11-07, owner's request): the first search runs every scan; the rest, some never run before, take turns in the second slot (no extra requests). The asking reference comes from the first search alone (same values in the 2026-11-07 corpus).",
@@ -685,6 +819,9 @@
         "pokemon aquapolis slowking holo e-reader",
         "slowking aquapolis #h22 holo rare"
       ],
+      "api_queries": [
+        "epid:3043380027"
+      ],
       "rotate_queries": true,
       "_rotation_note": "Rotation on (2026-11-07, owner's request): the first search runs every scan; the rest, some never run before, take turns in the second slot (no extra requests). The asking reference comes from the first search alone (same values in the 2026-11-07 corpus).",
       "require": ["slowking", "aquapolis", "h22"],
@@ -704,6 +841,10 @@
         "azumarill aquapolis #h4 holo rare",
         "azumarill aquapolis h4 holo",
         "azumarill h4/h32 aquapolis 2003 pokemon"
+      ],
+      "api_queries": [
+        "azumarill aquapolis h4 holo",
+        "epid:9043371156"
       ],
       "rotate_queries": true,
       "max_queries": 3,
@@ -726,6 +867,10 @@
         "pokemon shining gyarados 65/64 1st edition",
         "shining gyarados neo revelation english holo"
       ],
+      "api_queries": [
+        "shining gyarados neo revelation secret rare",
+        "epid:25043363793 raw"
+      ],
       "rotate_queries": true,
       "_rotate_note": "queries[0] runs every scan; the second slot rotates through the rest (2026-10-18: 'pokemon shining gyarados 65/64 1st edition' surfaced 5 matches the fixed first two never did, incl. a $75,000 BGS 9.5).",
       "require": ["shining gyarados", ["65/64", "neo revelation", "double holo"]],
@@ -745,6 +890,9 @@
         "umbreon h29/h32 aquapolis 2003 pokemon",
         "pokemon aquapolis umbreon holo e-reader",
         "umbreon aquapolis #h29 holo rare"
+      ],
+      "api_queries": [
+        "umbreon aquapolis h29 holo"
       ],
       "rotate_queries": true,
       "_rotation_note": "Rotation on (2026-11-07, owner's request): the first search runs every scan; the rest, some never run before, take turns in the second slot (no extra requests). The asking reference comes from the first search alone (same values in the 2026-11-07 corpus).",
@@ -766,6 +914,11 @@
         "charizard 100/97 ex dragon holo secret rare",
         "pokemon ex dragon charizard 100/97 holo"
       ],
+      "api_queries": [
+        "charizard 100 97 ex dragon holo english",
+        "epid:22043374719"
+      ],
+      "catalog": {"epids": ["22043374719"], "title": ["charizard"], "number": "100"},
       "rotate_queries": true,
       "max_queries": 3,
       "_rotation_note": "Rotation on (2026-11-07, owner's request) with max_queries 3: the first two searches keep running every scan (the second feeds the asking reference or finds many listings the first misses); the rest, never run before, rotate through the third slot (+1 request per scan).",
@@ -787,6 +940,9 @@
         "dark dragonair legendary collection 38 reverse",
         "pokemon dark dragonair 38/110 reverse holo",
         "dark dragonair reverse holo legendary collection 2002"
+      ],
+      "api_queries": [
+        "dark dragonair legendary collection 38 reverse"
       ],
       "rotate_queries": true,
       "_rotation_note": "Rotation on (2026-11-07, owner's request): the first search runs every scan; the rest, some never run before, take turns in the second slot (no extra requests). The asking reference comes from the first search alone (same values in the 2026-11-07 corpus).",
@@ -810,6 +966,11 @@
         "giratina 10/127 platinum holo english",
         "giratina platinum #10 holo rare"
       ],
+      "api_queries": [
+        "giratina 10/127 platinum holo english",
+        "epid:17043371439"
+      ],
+      "catalog": {"epids": ["17043371439"], "title": ["giratina"], "number": "10", "not": ["reverse"]},
       "rotate_queries": true,
       "max_queries": 3,
       "_rotation_note": "Rotation on (2026-11-07, owner's request) with max_queries 3: the first two searches keep running every scan (the second feeds the asking reference or finds many listings the first misses); the rest, never run before, rotate through the third slot (+1 request per scan).",
@@ -831,6 +992,9 @@
         "pokemon japanese vs morty's ninetales",
         "morty ninetales 020/141 pokemon vs 1st edition"
       ],
+      "api_queries": [
+        "pokemon japanese vs morty's ninetales"
+      ],
       "rotate_queries": true,
       "_rotation_note": "Rotation on (2026-11-07, owner's request): the first search runs every scan; the rest, some never run before, take turns in the second slot (no extra requests). The asking reference comes from the first search alone (same values in the 2026-11-07 corpus).",
       "match_any": [["morty", ["ninetales", "ninetails"]], [["ninetales", "ninetails"], ["020/141", "ninetales 20/141", "ninetails 20/141", "20/141 vs", "vs 20/141"]]],
@@ -849,6 +1013,9 @@
         "articuno holo japanese quick starter gift set 144",
         "articuno 144 red/green deck gift set holo",
         "pokemon japanese red green gift set articuno holo"
+      ],
+      "api_queries": [
+        "articuno 1998 japanese red green gift set holo"
       ],
       "rotate_queries": true,
       "_rotation_note": "Rotation on (2026-11-07, owner's request): the first search runs every scan; the rest, some never run before, take turns in the second slot (no extra requests). The asking reference comes from the first search alone (same values in the 2026-11-07 corpus).",

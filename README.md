@@ -7,7 +7,8 @@ Watches eBay for matching cards and posts a Discord notification when:
   median of **recent eBay sold prices for that card in the same grade** (real recent
   sales; TCGplayer is Cloudflare-blocked and can't be scraped) — a PSA 10 is compared
   to recent PSA 10 sales, a raw to recent raws. Alerts show the market price and the
-  listing's % vs market.
+  listing's % vs market. (eBay shows no sold prices without signing in, so for now the
+  comparison is with typical **asking** prices, and the alert says "below asking".)
 
 **Auction (bid) listings are excluded** by default — only fixed-price / Buy-It-Now
 listings are tracked (set `include_auctions: true`, or per-watch `allow_auctions`,
@@ -131,6 +132,8 @@ of whether any local machine is on:
   price was cut under target; a band does (the cut pings once, as a 🔔 price-target alert).
   Band pages come back unsorted and padded with other grades, so only listings that hit the
   rule are processed and a band only ever raises target pings (never new/drop/below-asking).
+  On the API a band takes turns between that word search and the card's catalogue number, which finds
+  the slabs whose title words don't fit.
 - **Full passes** of every watch's own queries (`max_queries_per_watch`) run back to back
   (`poll_interval_seconds` 0) in the remaining request budget (~15-20 min per pass), with at
   most 4 sweep/band searches between two watches so a slowed pace can't starve them: asking
@@ -182,17 +185,18 @@ The change takes effect on the next scheduled run.
 
 ### Official eBay API
 
-Since 2026-11-09 eBay's bot protection has refused every search the monitor makes on the website,
-so no alerts can fire. eBay's **Browse API** is the supported way to search from a program: free
-keys, and the monitor switches to it by itself as soon as both keys exist.
+Since 2026-11-09 eBay's bot protection has refused every search the monitor makes on the website.
+eBay's **Browse API** is the supported way to search from a program: free keys, and the monitor
+switches to it by itself as soon as both keys exist. It has run on the API since 2026-12-24.
 
 1. Register at [developer.ebay.com](https://developer.ebay.com/) (free; eBay asks for a business
    email address and takes about a business day to approve).
-2. On its **Application Keys** page, create a **Production** keyset. eBay keeps it disabled until
+2. On its **Application Keys** page, create a **Production** keyset. (Not a Sandbox one: those keys
+   contain `SBX`, only reach eBay's test site, and live eBay rejects them.) eBay keeps it disabled until
    you answer its *marketplace account deletion* question (the **Notifications** link next to the
-   keyset): either subscribe, or use its *Not persisting eBay data* option and give a reason. To
-   answer it: the monitor stores listing numbers, prices, grades and dates in `seen.db`, and nothing
-   about sellers or buyers.
+   keyset): either subscribe, or turn on *Exempted from Marketplace Account Deletion* and give a reason.
+   To answer it: the monitor stores listing numbers, prices, grades and dates in `seen.db`, and nothing
+   about sellers or buyers. The keys worked within minutes of that.
 3. Add the two values as repository secrets (each command asks for the value; never commit them):
    ```
    gh secret set EBAY_CLIENT_ID     -R cal-chan-cloud/ebay-listing-monitor   # App ID (Client ID)
@@ -206,20 +210,40 @@ keys, and the monitor switches to it by itself as soon as both keys exist.
 What changes with the API:
 
 - **Cadence** follows the daily quota (5,000 searches by default, resets at midnight Pacific):
-  sweeps every 2 min instead of 30 s, price bands every 30 min, a full pass per segment (~1.75 h),
-  about 3,600 searches a day. The intervals stretch by themselves when the calls left today run
-  short, and the log shows the count. With a higher quota (eBay raises it on request), put faster
-  settings in a top-level `"api"` object in `config.json`: `sweep_interval_seconds`,
-  `sweep_priority_interval_seconds`, `price_band_interval_seconds`, `poll_interval_seconds`. The
-  real quota is read from eBay; `daily_calls` only matters if that fails.
+  sweeps every 2 min instead of 30 s, price bands every 10 min, a full pass per segment (~1.75 h),
+  about 4,160 searches a day. The intervals stretch by themselves when the calls left today run
+  short, and the log shows the count. Faster sweeps would gain little: a new listing takes ~3.7 min to
+  appear in eBay's own search (median of 121 timed on 2026-12-24; 5.5 at most). With a higher quota
+  (eBay raises it on request), put faster settings in a top-level `"api"` object in `config.json`:
+  `sweep_interval_seconds`, `sweep_priority_interval_seconds`, `price_band_interval_seconds`,
+  `poll_interval_seconds`. The real quota is read from eBay; `daily_calls` only matters if that fails.
 - **Results** are the same kind of listings (Buy It Now, US and Canada, newest first), with exact
   listing times. A price that depends on the chosen variation is marked "(multiple options)" and
-  never counts as under a price target. There are no sold prices: 🔥 deals keep using asking prices.
+  never counts as under a price target, a price drop or below market, because eBay shows the price of
+  whichever option fits the search. There are no sold prices: 🔥 deals keep using asking prices.
+- **Relisted cards**: the API's newest-first order goes by the day an item was *first* listed, so a
+  relisted card (1 in 6 new listings) can sit past the 200 results a sweep gets. A sweep therefore asks
+  only for what went up in the last 30 min, which goes by the current listing; just the first run of a
+  process, or one after a gap, takes the plain newest 200.
+- **Catalogue numbers**: most listings carry eBay's catalogue number (EPID) of their card. Each card's
+  `api_queries` search by it, so a full pass sees ~98% of the matching listings (the word searches saw 56%,
+  and 23% never): that is where price drops on older listings come from. See
+  [Adding more items](#adding-more-items).
+- **Grades**: eBay marks graded cards as such. When a slab's title doesn't say the grade (about 1 in 20),
+  the monitor asks once for the item's details and uses the grade given there, instead of taking the slab
+  for a raw card. The title wins when it states a grade. Sellers fill those details in themselves, so a
+  grade that comes only from there says so in the ping ("check the photo").
+- **Checked before an @mention**: a price-target hit is looked up once more right before it is sent. The
+  ping then links PSA's page for the certificate number, warns when title and details disagree, and says
+  so when the listing has already ended.
+- **Seller feedback** (score and percentage, no name) is shown in the ping, with a warning under 10
+  ratings or 95% on anything from $100. It is only shown, never stored.
+- **Auctions with Buy It Now** count as Buy It Now at that price, labelled "until the first bid".
 - **First run**: listings that went up while the monitor was blind are recorded silently, except
   ones posted minutes ago and up to 3 per watch that sit under a price target.
-- **Not confirmed yet** (2026-12-23, no keys to test with): eBay's documentation calls production
-  use of its Buy APIs partner-only, while eBay staff on its developer forum say Browse searches work
-  with any production keyset. If eBay refuses, the Discord notice quotes its message.
+- **Access**: eBay's documentation calls production use of its Buy APIs partner-only, but a personal
+  Production keyset can search (confirmed 2026-12-24, 5,000 searches a day). If eBay ever refuses, the
+  Discord notice quotes its message.
 
 > Notes: The local Windows Task Scheduler job has been **disabled** to avoid
 > duplicate alerts (cloud is now the single source). GitHub disables scheduled
@@ -327,6 +351,22 @@ Add entries to the `watches` array in `config.json`:
   edit) are only used up by a scan that could actually see the market: a scan that
   matched nothing across all watches (foreign runner, soft-block, layout break) leaves
   them pending, so the next healthy scan still seeds instead of flooding.
+- `api_queries` — the searches of a full pass on eBay's official API; **all** of them run every pass, and
+  `queries` is then only used on the website. Besides plain words, a search can be a catalogue number:
+  `epid:9048921568` (everything sellers filed under that card, whatever the title says, up to 600
+  listings), `epid:N raw` (raw copies only), `epid:N grade:10|9.5` (slabs of these grades) or `epid:N psa10`
+  (also `psa9`, `bgs10`, `bgs9.5`, `cgc10`). The number is the last part of a card's `ebay.com/p/<number>`
+  page. New searches seed silently on their first run, like any other. A number with nothing under it
+  (nothing for sale, or eBay renumbered the card) is made up for by the card's first two `queries`.
+- `catalog` — the catalogue numbers under which a listing **is** this card even when its title rules don't
+  match, e.g. a slab whose label leaves out the card number:
+  ```json
+  "catalog": {"epids": ["9048921568"], "title": ["rayquaza", "vmax"], "number": "218", "not": ["217", "rainbow"]}
+  ```
+  `title`: words the title must still have (same format as `require`); `number`: the card's own number (a
+  title with another card number never counts); optional `not` (extra words that rule a listing out) and
+  `min_price`. Excludes, grades, language, price and region rules all still apply. Sellers misuse some
+  numbers for other cards, so check a number's listings before adding it, and leave the bad ones out.
 - `match_any` — **name-fallback / multi-signature matching.** A list of signatures;
   a listing matches if it satisfies ANY one. Each signature is a require-list (same
   format as `require`). Use one signature keyed on the card number and another on
@@ -434,9 +474,10 @@ Add entries to the `watches` array in `config.json`:
   grades/keys/languages, non-numeric prices, CJK-only require clauses (matching is
   ASCII-normalised, so they match everything), excludes that make a watch unmatchable,
   price targets below `min_price`, or bad region codes.
-- **Tests + CI** — `tests/test_monitor.py` (grade/lot/region/price-drop/validation/health)
-  and `tests/test_api.py` (eBay API, block, parking, notices) run offline;
-  `.github/workflows/tests.yml` runs both on every push.
+- **Tests + CI** — `tests/test_monitor.py` (grade/lot/region/price-drop/validation/health),
+  `tests/test_api.py` (eBay API, block, parking, notices) and `tests/test_api_cards.py` (catalogue
+  numbers, slab grades, target checks, sweeps, price bands) run offline;
+  `.github/workflows/tests.yml` runs all three on every push.
 - **Scraper resilience** — bids, location, and price are read by text pattern with
   CSS-class fallbacks, so eBay's frequent layout renames are less likely to break it.
 - **Transient-error retries** — the HTTP session auto-retries connection resets and
@@ -595,8 +636,9 @@ The listing title is scanned:
 - no grading company mentioned → Ungraded / Raw
 
 Detection relies on sellers writing the grade in the title (standard practice for
-slabs). `seen.db` (SQLite, auto-created) tracks which listings have already been
-alerted so you never get a duplicate.
+slabs). On eBay's official API a slab whose title gives no grade is looked up in the item's
+details instead (once; the answer is kept in `seen.db`). `seen.db` (SQLite, auto-created) tracks
+which listings have already been alerted so you never get a duplicate.
 
 ## Notes
 

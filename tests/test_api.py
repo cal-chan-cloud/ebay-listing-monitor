@@ -3,353 +3,10 @@
 parked mode between checks, and what Discord hears about it. Run: python tests/test_api.py
 
 A fake eBay (website and API), a fake Discord and a fake clock stand in for the outside world; the
-real fetch, scan and main() code runs against them, driven by the real steps of monitor.yml. No
-network, no real waiting.
+real fetch, scan and main() code runs against them, driven by the real steps of monitor.yml (all in
+tests/fake_ebay.py). No network, no real waiting.
 """
-import contextlib
-import functools
-import hashlib
-import importlib.util
-import io
-import json
-import os
-import re
-import shutil
-import sys
-import tempfile
-from datetime import datetime, timedelta, timezone
-from urllib.parse import parse_qs, urlsplit
-
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
-import ebay_monitor as m
-
-for _s in (sys.stdout, sys.stderr):
-    try:
-        _s.reconfigure(errors="replace")
-    except Exception:
-        pass
-for _k in ("EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "DISCORD_WEBHOOK_URL", "GITHUB_OUTPUT", "GITHUB_EVENT_NAME",
-           "GITHUB_ACTOR", "GITHUB_REPOSITORY"):
-    os.environ.pop(_k, None)
-
-_TMPD = tempfile.mkdtemp(prefix="ebay_api_test_")
-SECRET = "not-a-real-secret-0123"
-fails = []
-
-
-def check(name, got, want):
-    if got != want:
-        fails.append(name)
-        print(f"  [FAIL] {name}: got={got!r} want={want!r}")
-    else:
-        print(f"  [pass] {name}")
-
-
-def ok(name, cond, note=""):
-    if not cond:
-        fails.append(name)
-        print(f"  [FAIL] {name} {note}")
-    else:
-        print(f"  [pass] {name}")
-
-
-# --------------------------------------------------------------------------------------------
-# The fake outside world
-# --------------------------------------------------------------------------------------------
-class Clock:
-    """One fake 'now' behind time.monotonic, time.sleep and datetime.now."""
-    start = datetime(2026, 12, 23, 18, 0, tzinfo=timezone.utc)
-    t = 0.0
-
-    @classmethod
-    def now(cls):
-        return cls.start + timedelta(seconds=cls.t)
-
-    @classmethod
-    def ago(cls, **kw):
-        return cls.now() - timedelta(**kw)
-
-
-class FakeDatetime(datetime):
-    @classmethod
-    def now(cls, tz=None):
-        return cls.fromtimestamp(Clock.now().timestamp(), tz)
-
-
-def _sleep(s):
-    Clock.t += max(0.001, s)     # (a real clock moves on by itself: a rounding error can't stop it)
-
-
-m.datetime = FakeDatetime
-m.time.monotonic = lambda: 100000.0 + Clock.t
-m.time.sleep = _sleep
-m.enable_file_logging = lambda: None
-m.BeautifulSoup = functools.lru_cache(maxsize=64)(m.BeautifulSoup)     # the fake pages repeat: parse each once
-m.egress_country = lambda *a, **k: "US"
-
-
-class Resp:
-    def __init__(self, code=200, body=None, text=""):
-        self.status_code, self.body, self.text = code, body, text
-
-    def json(self):
-        if self.body is None:
-            raise ValueError("no JSON")
-        return self.body
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise m.requests.HTTPError(f"{self.status_code} error")
-
-
-def I(n):
-    return str(286000000000 + n)     # a listing number
-
-
-def item(n, title, price=100.0, minutes=60 * 24, cur="USD", country="US", opts=("FIXED_PRICE",), **kw):
-    """One listing as the API returns it, first listed `minutes` ago."""
-    n, at = I(n), Clock.ago(minutes=minutes).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-    return {"itemId": f"v1|{n}|0", "legacyItemId": n, "title": title,
-            "price": {"value": f"{price:.2f}", "currency": cur}, "buyingOptions": list(opts),
-            "itemLocation": {"postalCode": "902**", "country": country}, "condition": "Ungraded",
-            "image": {"imageUrl": "https://i.ebayimg.com/images/g/abc/s-l225.jpg"},
-            "itemWebUrl": f"https://www.ebay.com/itm/{n}?hash=item1", "itemOriginDate": at, "itemCreationDate": at,
-            **kw}
-
-
-class Ebay:
-    """eBay. `site`: the website answers (True) or refuses everything (False). `stock`: the listings, as
-    API items; a search returns those whose title has every query word (an OR group: any of them)."""
-
-    def __init__(self):
-        self.site, self.stock, self.quota = False, [], 5000
-        self.token_code, self.search_code = 200, 200
-        self.reset()
-
-    def reset(self):
-        self.web, self.tokens, self.searches, self.quota_reads, self.sent = 0, 0, 0, 0, []
-        self.used, self.day = 0, None
-
-    def find(self, q):
-        groups = [g.lower().split(",") for g in re.findall(r"\(([^)]*)\)", q)]
-        words = re.sub(r"\([^)]*\)", " ", q).lower().split()
-        out = []
-        for it in self.stock:
-            t = it["title"].lower()
-            if all(w in t for w in words) and all(any(a.strip() in t for a in g) for g in groups):
-                out.append(it)
-        return sorted(out, key=lambda it: it["itemCreationDate"], reverse=True)
-
-    # -- the website -------------------------------------------------------------------------
-    def web_get(self, url, headers=None, timeout=None):
-        self.web += 1
-        Clock.t += 0.5
-        parts = urlsplit(url)
-        if parts.path == "/":
-            return Resp(200, text="<html>home</html>")
-        if not self.site:
-            return Resp(403, text="Access Denied")
-        q = parse_qs(parts.query)
-        if "LH_Sold" in q:
-            return Resp(200, text="<html>" + "x" * 70000 + "sign in to see sold items</html>")
-
-        def listed(it):
-            utc = datetime.strptime(it["itemCreationDate"], "%Y-%m-%dT%H:%M:%S.000Z")
-            return (utc + m._pacific_utcoffset(utc - timedelta(hours=8))).strftime("%b-%d %H:%M")
-        cards = "".join(
-            f'<li class="s-card"><a href="https://www.ebay.com/itm/{it["legacyItemId"]}?x=1"><span class="s-card__title">'
-            f'{it["title"]}</span></a><span class="s-card__price">${float(it["price"]["value"]):,.2f}</span>'
-            f'<span>Located in United States</span><span>{listed(it)}</span></li>' for it in self.find(q["_nkw"][0])[:240])
-        return Resp(200, text="<html>" + "x" * 70000 + cards + "</html>")
-
-    # -- the API -----------------------------------------------------------------------------
-    def post(self, url, auth=None, data=None, timeout=None):
-        assert url == "https://api.ebay.com/identity/v1/oauth2/token", url
-        assert auth == ("app-id", SECRET) and data["grant_type"] == "client_credentials", (auth, data)
-        self.tokens += 1
-        Clock.t += 0.3
-        if self.token_code != 200:
-            return Resp(self.token_code, {"error": "invalid_client", "error_description": "client authentication failed"})
-        return Resp(200, {"access_token": f"token-{self.tokens}", "expires_in": 7200})
-
-    def get(self, url, params=None, headers=None, timeout=None):
-        assert headers["Authorization"].startswith("Bearer token-"), headers
-        assert headers["X-EBAY-C-MARKETPLACE-ID"] == "EBAY_US", headers
-        reset = m._api_next_reset()
-        if self.day != reset:
-            self.day, self.used = reset, 0
-        if "rate_limit" in url:
-            self.quota_reads += 1
-            at = reset.strftime("%Y-%m-%dT%H:%M:%S.000Z")
-            rate = {"count": self.used, "limit": self.quota, "remaining": max(0, self.quota - self.used),
-                    "reset": at, "timeWindow": 86400}
-            bulk = {"count": 0, "limit": 5000, "remaining": 5000, "reset": at, "timeWindow": 86400}
-            return Resp(200, {"rateLimits": [{"apiContext": "buy", "apiName": "browse", "apiVersion": "v1", "resources": [
-                {"name": "buy.browse", "rates": [rate]}, {"name": "buy.browse.item.bulk", "rates": [bulk]}]}]})
-        assert url == "https://api.ebay.com/buy/browse/v1/item_summary/search", url
-        self.searches += 1
-        self.sent.append(dict(params, _token=headers["Authorization"]))
-        Clock.t += 0.6
-        code = self.search_code(self.searches) if callable(self.search_code) else self.search_code
-        if code == 200 and self.used >= self.quota:
-            code = 429
-        if code != 200:
-            return Resp(code, {"errors": [{"errorId": {400: 12001, 401: 1001, 403: 1100, 429: 2001}.get(code, 12000),
-                                           "message": {403: "Access denied", 429: "Too many requests."}.get(code, "x"),
-                                           "longMessage": {403: "Insufficient permissions to fulfill the request.",
-                                                           429: "The request limit has been reached for the resource."}
-                                           .get(code, "Something failed.")}]})
-        self.used += 1
-        found = self.find(params["q"])
-        if "buyingOptions:{FIXED_PRICE}" in params["filter"]:
-            found = [it for it in found if "FIXED_PRICE" in it["buyingOptions"]]
-        pr = re.search(r"price:\[([\d.]*)\.\.([\d.]+)\]", params["filter"])
-        if pr:
-            found = [it for it in found if float(pr.group(1) or 0) <= float(it["price"]["value"]) <= float(pr.group(2))]
-        return Resp(200, {"total": len(found), "itemSummaries": found[:int(params["limit"])]} if found else {"total": 0})
-
-
-EB = Ebay()
-
-
-class WebSession:
-    get = staticmethod(lambda *a, **k: EB.web_get(*a, **k))
-
-
-m._build_session = lambda: WebSession()
-POSTS, CARDS = [], []        # Discord: status notices, listing pings
-
-
-def _simple(url, title, text, color, mention=None, silent=False):
-    POSTS.append({"title": title, "text": text, "mention": mention, "silent": silent, "at": Clock.now()})
-
-
-def _card(url, name, lst, grade, event="new", mention=None, **kw):
-    CARDS.append({"watch": name, "id": lst["item_id"], "event": event, "mention": mention, "price": lst["price_low"]})
-
-
-_REAL_SIMPLE = m.send_simple_discord
-m.send_simple_discord, m.send_discord = _simple, _card
-
-
-def new_process():
-    """Forget everything a new Python process would not know."""
-    m.EBAY_BLOCK.update(fails=0, since=None, next_probe=0.0, reason=None, detail="")
-    m.API.update(token=None, expires=0.0, limit=5000, used=0, reset=None, pace=1.0, last_full=None, warned=set())
-    m._SESSION = None
-    m._API_SESSION = EB
-    m.TASK_CLOCK.clear()
-    m.LAST_SCAN.clear()
-    m.PRIO_CLOCK["at"] = m.PASS_STOP["at"] = m.WEBHOOK_DEAD["status"] = None
-    m._RATE_FACTOR[0] = 1.0
-
-
-def keys(on=True):
-    for k, v in (("EBAY_CLIENT_ID", "app-id"), ("EBAY_CLIENT_SECRET", SECRET)):
-        os.environ[k] = v if on else ""      # an unset GitHub secret arrives as an empty string
-
-
-_REAL_CONNECT = m.db_connect
-
-
-def _connect():
-    c = _REAL_CONNECT()
-    c.execute("PRAGMA synchronous=OFF")
-    return c
-
-
-m.db_connect = _connect
-
-
-def fresh_db(name):
-    m.DB_PATH = os.path.join(_TMPD, name + ".db")
-    db = m.db_connect()
-    m.meta_set(db, "market_notice", "sent2")       # sold prices unreadable: announced long ago, as in the live one
-    m.meta_set(db, "market_circuit", json.dumps({"fails": 3, "until": "2026-11-01T00:00:00+00:00"}))
-    return db
-
-
-def file_hash():
-    with open(m.DB_PATH, "rb") as f:
-        return hashlib.sha256(f.read()).hexdigest()
-
-
-LOG = io.StringIO()
-
-
-def segment(cfg, minutes=105, hand=False):
-    """One `python ebay_monitor.py --loop-for-minutes 105 --reroll-exit` step -> (exit code, outputs, log)."""
-    new_process()
-    out = os.path.join(_TMPD, "github_output")
-    open(out, "w").close()
-    os.environ.update(GITHUB_OUTPUT=out, DISCORD_WEBHOOK_URL="https://discord.test/wh",
-                      GITHUB_REPOSITORY="owner/repo", GITHUB_EVENT_NAME="workflow_dispatch",
-                      GITHUB_ACTOR="owner" if hand else "github-actions[bot]")
-    m.load_config = lambda: json.loads(json.dumps(cfg))
-    argv, sys.argv = sys.argv, ["ebay_monitor.py", "--loop-for-minutes", str(minutes), "--reroll-exit"]
-    buf, code = io.StringIO(), 0
-    try:
-        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-            m.main()
-    except SystemExit as e:
-        code = e.code or 0
-    finally:
-        sys.argv = argv
-    LOG.write(buf.getvalue())
-    with open(out) as f:
-        return code, dict(ln.strip().split("=", 1) for ln in f if "=" in ln), buf.getvalue()
-
-
-def _workflow_steps():
-    with open(os.path.join(ROOT, ".github", "workflows", "monitor.yml"), encoding="utf-8") as f:
-        text = f.read()
-    steps = []
-    for block in re.split(r"\n      - name: ", text)[1:]:
-        sid, cond = re.search(r"\n        id: (\S+)", block), re.search(r"\n        if: (.+)", block)
-        steps.append({"name": block.split("\n", 1)[0].strip(), "id": sid.group(1) if sid else None,
-                      "if": cond.group(1).strip() if cond else None, "scan": "python ebay_monitor.py" in block,
-                      "text": block})
-    return steps
-
-
-STEPS = _workflow_steps()
-
-
-def workflow_run(cfg, hand=False, minutes=105):
-    """One whole monitor.yml job: its real steps and conditions -> how many successors it queued.
-    (`minutes`: shorter segments where the fake website answers, whose pages take time to parse.)"""
-    state, queued = {}, 0
-
-    def outcome(s):
-        return state.get(s, {}).get("outcome", "")
-
-    def output(s, k):
-        return state.get(s, {}).get("outputs", {}).get(k, "")
-    for st in STEPS:
-        cond = re.sub(r"^\$\{\{\s*|\s*\}\}$", "", st["if"] or "")
-        if cond and cond != "always()":
-            expr = (cond.replace("!cancelled()", "True").replace("&&", " and ").replace("||", " or "))
-            expr = re.sub(r"steps\.(\w+)\.outcome", r"outcome('\1')", expr)
-            expr = re.sub(r"steps\.(\w+)\.outputs\.(\w+)", r"output('\1', '\2')", expr)
-            if not eval(expr, {"outcome": outcome, "output": output}):
-                state[st["id"]] = {"outcome": "skipped"}
-                continue
-        outputs, good = {}, True
-        if st["scan"]:
-            code, outputs, _log = segment(cfg, minutes=minutes, hand=hand)
-            if code == 75:
-                outputs["reroll"], code = "1", 0
-            good = code == 0
-        elif st["name"].startswith("Queue the next run"):
-            queued += 1
-            outputs = {"queued": "1"}
-        if st["id"]:
-            state[st["id"]] = {"outcome": "success" if good else "failure", "outputs": outputs}
-    return queued
-
-
-NOTE = re.compile(r"not-a-real-secret|token-\d|app-id")     # must never reach a log or a notice
+from fake_ebay import *
 
 
 # ============================================================================================
@@ -367,6 +24,8 @@ check("a price band: cheapest first, between the floor and the target, in USD",
 check("a band with no floor", P("q", params={"_udhi": "50.00"})["filter"].split("price:")[1], "[..50.00],priceCurrency:USD")
 check("auctions allowed: both formats are asked for (eBay's default leaves auctions out)",
       P("q")["filter"].split(",item")[0], "buyingOptions:{FIXED_PRICE|AUCTION}")
+check("only what went up since a given time", P("q", params={"LH_BIN": "1", "_since": "2026-12-23T18:00:00Z"})["filter"],
+      "buyingOptions:{FIXED_PRICE},itemLocationRegion:NORTH_AMERICA,itemStartDate:[2026-12-23T18:00:00Z]")
 ok("an import-only watch searches worldwide", "itemLocationRegion:WORLDWIDE" in P("q", worldwide=True)["filter"])
 _url = m.requests.Request("GET", m.API_SEARCH_URL, params=P("(a,b)", params={"LH_BIN": "1", "_udhi": "5.00"})).prepare().url
 check("...and it survives URL encoding", {k: v[0] for k, v in parse_qs(urlsplit(_url).query).items()},
@@ -385,8 +44,10 @@ check("Buy It Now with offers", {k: _l[k] for k in ("item_id", "title", "price_s
 ok("listed 3 minutes ago: a new listing", m._just_listed(_l))
 _l = L(item(111, "Espeon", 5, opts=("AUCTION",), currentBidPrice={"value": "7.50", "currency": "USD"}, bidCount=1))
 check("an auction is recognised as one, at its current bid", (m.is_auction(_l), _l["price_low"], _l["bids"]), (True, 7.5, "1 bid"))
-ok("...also with no bids yet, and with Buy It Now next to it",
-   m.is_auction(L(item(112, "Espeon", 5, opts=("AUCTION", "FIXED_PRICE")))))
+ok("...also with no bids yet", m.is_auction(L(item(112, "Espeon", 5, opts=("AUCTION",)))))
+_l = L(item(112, "Espeon", 80, opts=("AUCTION", "FIXED_PRICE"), currentBidPrice={"value": "9.99", "currency": "USD"}, bidCount=0))
+check("...one that can also be bought at once counts as a Buy It Now, at that price",
+      (m.is_auction(_l), _l["price_low"], _l["bids"], m._listing_type(_l)), (False, 80.0, None, "🏷️ Buy It Now (until the first bid)"))
 _l = L(item(113, "Espeon", 5, itemGroupType="SELLER_DEFINED_VARIATIONS"))
 ok("a price that depends on the variation can't hit a target", m.is_price_range(_l["price_str"]) and _l["price_low"] == 5)
 ok("...a plain one can", not m.is_price_range(L(item(114, "Espeon", 5))["price_str"]))
@@ -518,6 +179,7 @@ keys()
 # (one watch per grouped search: the same number of searches, a tenth of the matching work)
 SLIM = {**REAL, "sweeps": [{**s, "watches": s["watches"][:1]} for s in REAL["sweeps"]]}
 check("(the slimmed config makes the same searches)", [len(m.scan_tasks(m.effective_config(c))) for c in (REAL, SLIM)], [9, 9])
+# (Nothing here is filed under a catalogue number, so every card falls back on its word searches too: the most a day can take.)
 for _quota, _name in ((5000, "the default quota"), (2000, "a much smaller quota")):
     fresh_db(f"day{_quota}")
     Clock.start, Clock.t = datetime(2026, 12, 24, 8, 0, 5, tzinfo=timezone.utc), 0.0     # a new quota day
@@ -532,6 +194,13 @@ for _quota, _name in ((5000, "the default quota"), (2000, "a much smaller quota"
         Clock.t += 60                                                  # the next segment starts
     ok(f"a day of the real config fits {_name} ({_peak:,} of {_quota:,} calls, {_full} full passes)",
        0.70 * _quota < _peak <= 0.96 * _quota and "used up" not in _lg and EB.web == 0 and not POSTS, (_peak, POSTS))
+    _by = {}
+    for s in EB.sent:
+        if "itemStartDate" in s["filter"]:
+            _by.setdefault(s["q"], []).append((s["_at"], s["filter"].split("itemStartDate:[")[1][:19]))
+    _gaps = [(q, a[0], b) for q, v in _by.items() for a, b in zip(v, v[1:])
+             if b[1] > (a[0] - timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%S")]
+    ok(f"...each group search's date windows overlap all day ({sum(map(len, _by.values()))} of them)", len(_by) == 3 and not _gaps, _gaps[:3])
 m.API.update(limit=5000, used=0, reset=Clock.now() + timedelta(hours=1))
 _n = [m.full_pass_searches(real), round(m.calls_for_full_pass(real, [{"every": 120}, {"every": 1800}, {"every": 0}]))]
 check("a full pass needs its own calls and a third of what the fast searches take until the reset", _n[1] - _n[0], round((30 + 2) / 3))
@@ -692,6 +361,32 @@ EB.stock += [item(7200, WORDS.format("Espeon"), 480, minutes=1), item(7201, WORD
 check("the chain runs on", workflow_run(CFG), 1)
 check("...a listing under a target @mentions, one with several variations just pings",
       sorted((c["id"], c["mention"]) for c in CARDS), [(I(7200), "42"), (I(7201), None)])
+
+print("== a relisted card: eBay's newest-first order leaves it at its first date ==")
+SWEEPS = lambda n: ["itemStartDate" in s["filter"] for s in EB.sent[n:] if s.get("q", "").startswith("(")]
+segment(CFG, minutes=3)                                     # (the full pass, if one is due)
+CARDS.clear(); POSTS.clear()
+EB.stock += [item(7300, WORDS.format("Lugia"), 940, minutes=60 * 24 * 60,
+                  itemCreationDate=Clock.ago(minutes=1).strftime("%Y-%m-%dT%H:%M:%S.000Z"))]
+_n = len(EB.sent)
+ok("(over 200 listings in the grouped search, this one last)", len(EB.find("(espeon,lugia,umbreon)")) > 200)
+code, out, log = segment(CFG, minutes=9)
+check("found between full passes all the same", ([(c["id"], c["event"]) for c in CARDS], "(full scan" in log), ([(I(7300), "new")], False))
+_lat = (m.db_connect().execute("SELECT latency_s FROM pings WHERE item_id=?", (I(7300),)).fetchone() or [9e9])[0]
+ok(f"...within minutes ({_lat:.0f} s)", _lat < 300)
+check("grouped searches ask only for what went up lately, except the first one", SWEEPS(_n)[:4], [False, True, True, True])
+EB.searches, EB.search_code, _n = 0, (lambda n: 500 if n <= 3 else 200), len(EB.sent)
+segment(CFG, minutes=6)
+check("...nor the one after a failed first one (3 tries)", SWEEPS(_n)[:5], [False] * 4 + [True])
+EB.search_code = 200
+
+print("== a listing with several options: its price depends on the search ==")
+CARDS.clear()
+for it in EB.stock:
+    if it["legacyItemId"] in (I(7200), I(7201)):
+        it["price"]["value"] = {I(7200): "400.00", I(7201): "300.00"}[it["legacyItemId"]]
+segment(CFG, minutes=3)
+check("another option's price is no price drop, a plain listing's cut is one", [(c["id"], c["event"]) for c in CARDS], [(I(7200), "drop")])
 POSTS.clear()
 EB.search_code = 403
 Clock.t += 86400
@@ -709,6 +404,12 @@ ok("a used-up quota: one silent note, the chain stays", len(POSTS) == 1 and POST
 _left = Clock.t
 segment(CFG)
 ok("...the next segment waits it out instead of spinning", Clock.t - _left > 100 * 60 and len(POSTS) == 1)
+
+fresh_db("quiet")
+restart(stock=stock(1000, 5, "Espeon", 60 * 24 * 3))
+_n = len(EB.sent)
+code, out, log = segment(CFG, minutes=6)
+ok("a day without a new listing is no failed search", SWEEPS(_n)[:2] == [False, True] and "returned nothing" not in log)
 keys(False)
 
 print("== notices as Discord gets them ==")
@@ -798,8 +499,4 @@ ok("the keys and tokens never reached a log or a notice", not NOTE.search(LOG.ge
    NOTE.findall(LOG.getvalue())[:3])
 ok("nothing was sent to the website in API mode, nothing to the API without keys", all(s["_token"] for s in EB.sent))
 
-print("\n==== RESULT ====")
-if fails:
-    print("FAILURES:", fails)
-    sys.exit(1)
-print("ALL PASSED")
+finish()

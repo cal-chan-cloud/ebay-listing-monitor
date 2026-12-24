@@ -20,3 +20,6 @@ jobs:
       - name: Run the eBay API / block / parking tests
         if: ${{ !cancelled() }}
         run: python tests/test_api.py
+      - name: Run the catalogue number / slab grade / target check tests
+        if: ${{ !cancelled() }}
+        run: python tests/test_api_cards.py
