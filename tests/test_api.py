@@ -159,9 +159,9 @@ with open(os.path.join(ROOT, "config.json"), encoding="utf-8") as f:
     REAL = json.load(f)
 keys()
 real = m.effective_config(REAL)
-check("API mode replaces the website's back-to-back cadence", (real["poll_interval_seconds"], real["sweep_interval_seconds"]), (6300, 120))
+check("API mode replaces the website's back-to-back cadence", (real["poll_interval_seconds"], real["sweep_interval_seconds"]), (7500, 180))
 check("...config \"api\" wins, numbers only", [m.effective_config({**REAL, "api": {"sweep_interval_seconds": 60, "poll_interval_seconds": "x",
-      "watches": []}})[k] for k in ("sweep_interval_seconds", "poll_interval_seconds")], [60, 6300])
+      "watches": []}})[k] for k in ("sweep_interval_seconds", "poll_interval_seconds")], [60, 7500])
 ok("...and it leaves the watches alone", real["watches"] is REAL["watches"])
 _long = [q for q in [q for w in REAL["watches"] for q in m.watch_queries(w) + [w.get("price_band_query") or ""]]
          + [s.get("api_query") or s["query"] for s in REAL["sweeps"]] if len(q) > m.API_QUERY_CHARS]
@@ -178,12 +178,15 @@ keys()
 
 # (one watch per grouped search: the same number of searches, a tenth of the matching work)
 SLIM = {**REAL, "sweeps": [{**s, "watches": s["watches"][:1]} for s in REAL["sweeps"]]}
-check("(the slimmed config makes the same searches)", [len(m.scan_tasks(m.effective_config(c))) for c in (REAL, SLIM)], [9, 9])
+check("(the slimmed config makes the same searches)", [len(m.scan_tasks(m.effective_config(c))) for c in (REAL, SLIM)], [11, 11])
 # (Nothing here is filed under a catalogue number, so every card falls back on its word searches too: the most a day can take.)
+_STOCK = lambda: [item(1, "One Piece Luffy ST26-005 SP English", 600)] + [          # (one match: healthy; one slab per target search)
+    item(2 + i, t, 2000, slab=("PSA", "10"), _name=n) for i, (t, n) in enumerate((("Rayquaza VMAX 218/203 PSA 10", "Rayquaza VMAX"),
+                                                                                  ("Tyranitar V 155/163 PSA 10", "Tyranitar V")))]
 for _quota, _name in ((5000, "the default quota"), (2000, "a much smaller quota")):
     fresh_db(f"day{_quota}")
     Clock.start, Clock.t = datetime(2026, 12, 24, 8, 0, 5, tzinfo=timezone.utc), 0.0     # a new quota day
-    restart(quota=_quota, stock=[item(1, "One Piece Luffy ST26-005 SP English", 600)])     # (one match: healthy)
+    restart(quota=_quota, stock=_STOCK())
     POSTS.clear()
     _peak, _lg, _full = 0, "", 0
     while Clock.now() < datetime(2026, 12, 25, 7, 55, tzinfo=timezone.utc):
@@ -194,6 +197,15 @@ for _quota, _name in ((5000, "the default quota"), (2000, "a much smaller quota"
         Clock.t += 60                                                  # the next segment starts
     ok(f"a day of the real config fits {_name} ({_peak:,} of {_quota:,} calls, {_full} full passes)",
        0.70 * _quota < _peak <= 0.96 * _quota and "used up" not in _lg and EB.web == 0 and not POSTS, (_peak, POSTS))
+    _hours = [m._pacific(s["_at"]).hour for s in EB.sent if "Card Name" in s.get("aspect_filter", "")]
+    _night, _daytime = sum(h >= 22 or h < 5 for h in _hours) / 7, sum(5 <= h < 22 for h in _hours) / 17
+    ok(f"...the target searches run {_daytime:.0f} times an hour by day, {_night:.0f} at night",
+       abs(_night / _daytime - 0.5) < 0.06 and (_quota < 5000 or _daytime > 100), (_night, _daytime))
+    if _quota == 5000:
+        _at = [(s["_at"], m._pacific(s["_at"]).hour) for s in EB.sent if s.get("q") == m.watch_queries(REAL["watches"][0])[0]]     # (one per full pass)
+        _apart = [sorted((b - a).total_seconds() / 60 for (a, h), (b, k) in zip(_at, _at[1:]) if all((x >= 22 or x < 5) == n for x in (h, k))) for n in (True, False)]
+        ok(f"...full passes start {_apart[1][len(_apart[1]) // 2]:.0f} minutes apart by day, {_apart[0][0]:.0f} at night",
+           120 <= _apart[1][len(_apart[1]) // 2] < 165 and 240 <= _apart[0][0] < 330, _apart)
     _by = {}
     for s in EB.sent:
         if "itemStartDate" in s["filter"]:
@@ -201,9 +213,14 @@ for _quota, _name in ((5000, "the default quota"), (2000, "a much smaller quota"
     _gaps = [(q, a[0], b) for q, v in _by.items() for a, b in zip(v, v[1:])
              if b[1] > (a[0] - timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%S")]
     ok(f"...each group search's date windows overlap all day ({sum(map(len, _by.values()))} of them)", len(_by) == 3 and not _gaps, _gaps[:3])
-m.API.update(limit=5000, used=0, reset=Clock.now() + timedelta(hours=1))
-_n = [m.full_pass_searches(real), round(m.calls_for_full_pass(real, [{"every": 120}, {"every": 1800}, {"every": 0}]))]
-check("a full pass needs its own calls and a third of what the fast searches take until the reset", _n[1] - _n[0], round((30 + 2) / 3))
+def _reserve(hour):
+    Clock.start, Clock.t = datetime(2026, 12, 24, hour, 0, tzinfo=timezone.utc), 0.0
+    m.API.update(limit=5000, used=0, reset=Clock.now() + timedelta(hours=1))
+    return round(m.calls_for_full_pass(real, [{"every": 120}, {"every": 1800}, {"every": 0}])) - m.full_pass_searches(real)
+
+
+check("a full pass needs its own calls and a third of what the fast searches take until the reset (half that at night)",
+      (_reserve(20), _reserve(7)), (round((30 + 2) / 3), round((30 + 2) / 6)))
 ok("...the log shows the count", re.search(r"API calls today [\d,]+ of 2,000, intervals x\d", _lg))
 
 print("== a long block: said once, parked, and few requests ==")
@@ -370,13 +387,13 @@ EB.stock += [item(7300, WORDS.format("Lugia"), 940, minutes=60 * 24 * 60,
                   itemCreationDate=Clock.ago(minutes=1).strftime("%Y-%m-%dT%H:%M:%S.000Z"))]
 _n = len(EB.sent)
 ok("(over 200 listings in the grouped search, this one last)", len(EB.find("(espeon,lugia,umbreon)")) > 200)
-code, out, log = segment(CFG, minutes=9)
+code, out, log = segment(CFG, minutes=13)
 check("found between full passes all the same", ([(c["id"], c["event"]) for c in CARDS], "(full scan" in log), ([(I(7300), "new")], False))
 _lat = (m.db_connect().execute("SELECT latency_s FROM pings WHERE item_id=?", (I(7300),)).fetchone() or [9e9])[0]
 ok(f"...within minutes ({_lat:.0f} s)", _lat < 300)
 check("grouped searches ask only for what went up lately, except the first one", SWEEPS(_n)[:4], [False, True, True, True])
 EB.searches, EB.search_code, _n = 0, (lambda n: 500 if n <= 3 else 200), len(EB.sent)
-segment(CFG, minutes=6)
+segment(CFG, minutes=9)
 check("...nor the one after a failed first one (3 tries)", SWEEPS(_n)[:5], [False] * 4 + [True])
 EB.search_code = 200
 

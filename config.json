@@ -18,6 +18,28 @@
   "allow_unknown_region": false,
   "prune_days": 30,
   "_api_queries_note": "Searches on eBay's official API (2026-12-24): each card's \"api_queries\" all run in every full pass instead of \"queries\". \"epid:N\" is a search by eBay's catalogue number: every listing its seller filed under that card, whatever the title says (up to 600); \"epid:N raw\" only raw copies, \"epid:N grade:10|9.5\" only slabs of those grades. Measured on 3,220 matching live listings: these searches (about 2 calls per card) return 98% of them every pass; the rotating \"queries\", just as many calls, returned 56% every pass and 23% never. \"catalog\": the numbers under which a listing is this card even if its title rules don't match (only with the card's name in the title and no other card number; numbers sellers often misuse are left out).",
+  "_target_searches_note": "Price-target cards, several per search, on eBay's official API every minute (every 2 at night): each search returns every Buy It Now slab of the target's grade whose item details carry one of card_names and whose title fits the words, priced from the lowest price floor of its cards up to max_price (or their highest target). New listings, price cuts and relisted cards all show up in it. Measured 2026-12-24: 230 of the 232 real PSA 10s of these six cards in those price ranges, among 125 + 157 results (200 fit one call; more cost a second one). Every full pass checks that they still find what the cards' own searches find (it needs 5 listings in the price range to tell). After giving another card a price target, add it here, or its price cuts are only looked for every 10 minutes.",
+  "target_searches": [
+    {
+      "watches": [
+        "Tyranitar V 155/163 Alt Full Art (Battle Styles)",
+        "Mewtwo & Mew GX SM191 TAG TEAM (Black Star Promo)",
+        "Espeon & Deoxys GX SM240 TAG TEAM (Black Star Promo)"
+      ],
+      "card_names": ["Tyranitar V", "Mewtwo & Mew GX", "Espeon & Deoxys GX"],
+      "words": "(155,battle,sm191,191,sm240,240,promo,promos,partnership) -japanese -jumbo"
+    },
+    {
+      "watches": [
+        "Rayquaza VMAX Alt Art 218/203 (Evolving Skies)",
+        "Mew ex 232/091 SIR (Paldean Fates)",
+        "Giratina V Alt Art 186/196 (Lost Origin)"
+      ],
+      "card_names": ["Rayquaza VMAX", "Mew Ex", "Giratina V"],
+      "words": "(218,186,232,secret,lost,paldean,alt,alternate) -japanese -abyss -chinese",
+      "max_price": 3300
+    }
+  ],
   "_sweeps_note": "Grouped searches (2026-10-18) for near-instant pings: each sweep is ONE eBay OR search, newest first, 240 results, Buy It Now only, whose results go through every listed watch's own rules. A sweep holding a price-target watch runs every sweep_priority_interval_seconds, the rest every sweep_interval_seconds; price bands (each price_alerts rule: price_band_query, Buy It Now, between the floor and the target) every price_band_interval_seconds catch OLD listings cut under a target; they only ever raise target pings. Full passes of every watch's own queries run in the remaining request budget. Terms are names every genuine title carries (eBay returns NOTHING past ~10 OR alternatives: 10 worked, 12 gave 0 results on 2026-10-18); measure changes with corpus.yml ab_mode=sweeps. 2026-10-21: eBay itself shows a new listing in search ~3.2 min after it goes live (tools/fresh_probe.py: same for every URL variant, no cache to bust), so the monitor's own share is the wait for the next sweep; 4 groups, all every 30 s, keep that ~30 s for every watch (6 groups at 30/60 s left the 60 s ones ~55 s behind, the request budget running ~5 sweeps a minute).",
   "sweep_interval_seconds": 30,
   "sweep_priority_interval_seconds": 30,

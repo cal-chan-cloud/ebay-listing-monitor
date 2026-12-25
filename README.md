@@ -133,7 +133,8 @@ of whether any local machine is on:
   Band pages come back unsorted and padded with other grades, so only listings that hit the
   rule are processed and a band only ever raises target pings (never new/drop/below-asking).
   On the API a band takes turns between that word search and the card's catalogue number, which finds
-  the slabs whose title words don't fit.
+  the slabs whose title words don't fit; a card in a target search needs its own band only once an hour
+  (see [Official eBay API](#official-ebay-api)).
 - **Full passes** of every watch's own queries (`max_queries_per_watch`) run back to back
   (`poll_interval_seconds` 0) in the remaining request budget (~15-20 min per pass), with at
   most 4 sweep/band searches between two watches so a slowed pace can't starve them: asking
@@ -209,14 +210,34 @@ switches to it by itself as soon as both keys exist. It has run on the API since
 
 What changes with the API:
 
-- **Cadence** follows the daily quota (5,000 searches by default, resets at midnight Pacific):
-  sweeps every 2 min instead of 30 s, price bands every 10 min, a full pass per segment (~1.75 h),
-  about 4,160 searches a day. The intervals stretch by themselves when the calls left today run
-  short, and the log shows the count. Faster sweeps would gain little: a new listing takes ~3.7 min to
-  appear in eBay's own search (median of 121 timed on 2026-12-24; 5.5 at most). With a higher quota
-  (eBay raises it on request), put faster settings in a top-level `"api"` object in `config.json`:
+- **Cadence** follows the daily quota (5,000 searches by default, resets at midnight Pacific): target
+  searches every minute, sweeps every 3 min, a full pass every ~2 h, and from 10 PM to 5 AM Pacific all of
+  them half as often (only 9% of the matching listings went up in those hours). That is about 4,650
+  searches a day. The intervals stretch by themselves when the calls left today run short, and the log
+  shows the count. A top-level `"api"` object in `config.json` overrides `target_interval_seconds`,
   `sweep_interval_seconds`, `sweep_priority_interval_seconds`, `price_band_interval_seconds`,
-  `poll_interval_seconds`. The real quota is read from eBay; `daily_calls` only matters if that fails.
+  `poll_interval_seconds`, `quiet_from_hour`, `quiet_to_hour` and `quiet_slowdown`. The real quota is read
+  from eBay; `daily_calls` only matters if that fails.
+- **Target searches** (config `target_searches`) are the fast lane of the cards with a price target. One
+  search covers several of them, by the card names in eBay's item details plus the grade:
+  ```json
+  {"watches": ["Rayquaza VMAX Alt Art 218/203 (Evolving Skies)", "Giratina V Alt Art 186/196 (Lost Origin)"],
+   "card_names": ["Rayquaza VMAX", "Giratina V"], "words": "(218,186,secret,lost,alt) -japanese", "max_price": 3300}
+  ```
+  It returns every slab of that grade (`grade`, default `psa10`) from the lowest price floor of its cards up
+  to `max_price` or their highest target, cheapest first, so new listings, price cuts and relisted cards all
+  show up within a minute of eBay showing them. `words` (optional, at most 100 characters) keeps other cards
+  of the same name out: 200 results fit one call. Measured 2026-12-24: two searches see 230 of the 232 real
+  PSA 10s of the six cards in their price ranges. **After giving another card a price target, add it to one**
+  (its name as in the item details of its listings), or its price cuts are only looked for every 10 min.
+  Every full pass compares what they see with the cards' own searches. If one misses over 40% of a card's
+  listings, returns nothing or is refused, that card's own price search goes from once an hour back to every
+  10 min by itself, and a silent "Fast price search" notice says so.
+- **How fast can a ping be?** A new listing or price takes ~3.5 min to appear in eBay's own search (median;
+  4 to 5.5 at most). Six ways to ask, polled side by side for ten minutes on 2026-12-24 (title words, item
+  details, the Canadian and UK sites, ...), all got it at the same time, and eBay tells nobody about
+  other sellers' listings as they happen. A listing under a target therefore pings ~4 min after it goes up,
+  half a minute of which is the monitor's.
 - **Results** are the same kind of listings (Buy It Now, US and Canada, newest first), with exact
   listing times. A price that depends on the chosen variation is marked "(multiple options)" and
   never counts as under a price target, a price drop or below market, because eBay shows the price of
@@ -232,10 +253,13 @@ What changes with the API:
 - **Grades**: eBay marks graded cards as such. When a slab's title doesn't say the grade (about 1 in 20),
   the monitor asks once for the item's details and uses the grade given there, instead of taking the slab
   for a raw card. The title wins when it states a grade. Sellers fill those details in themselves, so a
-  grade that comes only from there says so in the ping ("check the photo").
+  grade that comes only from there says so in the ping ("check the photo") and never @mentions below 40% of
+  the target (a $850 "SM240" turned out to be the regular #72 of the same Pokémon).
 - **Checked before an @mention**: a price-target hit is looked up once more right before it is sent. The
-  ping then links PSA's page for the certificate number, warns when title and details disagree, and says
-  so when the listing has already ended.
+  listing itself is ahead of eBay's search, so its own price counts: if that isn't under the target (any
+  more), there is no @mention, and it is looked up again after 15 min if the search still shows the old one.
+  The ping links PSA's page for the certificate number, warns when title and details disagree on the grade
+  or the details name another card number, and says "PROBABLY GONE" when none is left.
 - **Seller feedback** (score and percentage, no name) is shown in the ping, with a warning under 10
   ratings or 95% on anything from $100. It is only shown, never stored.
 - **Auctions with Buy It Now** count as Buy It Now at that price, labelled "until the first bid".
@@ -437,7 +461,8 @@ Add entries to the `watches` array in `config.json`:
   listing a rules change newly matches (up to 3 per watch per pass) — uses the 🔔 format:
   the push text reads like `🔔 $2,050.00 +$5.99 ship · PSA 10 · $250 (10.9%) under your
   $2,300.00 target · Best Offer · listed 3 min ago · Mew ex 232/091 SIR`, with a large
-  picture. `price_band_query` / `price_band_floor` tune the price-band search (see above).
+  picture. `price_band_query` / `price_band_floor` tune the price-band search (see above). On eBay's API
+  also add the watch to a [target search](#official-ebay-api), which looks every minute.
   `mention` goes in the message content with `allowed_mentions`, so it actually pings;
   use a Discord **user** id (right-click → Copy User ID with Developer Mode on).
 
@@ -476,7 +501,7 @@ Add entries to the `watches` array in `config.json`:
   price targets below `min_price`, or bad region codes.
 - **Tests + CI** — `tests/test_monitor.py` (grade/lot/region/price-drop/validation/health),
   `tests/test_api.py` (eBay API, block, parking, notices) and `tests/test_api_cards.py` (catalogue
-  numbers, slab grades, target checks, sweeps, price bands) run offline;
+  numbers, slab grades, target searches, sweeps, price bands) run offline;
   `.github/workflows/tests.yml` runs all three on every push.
 - **Scraper resilience** — bids, location, and price are read by text pattern with
   CSS-class fallbacks, so eBay's frequent layout renames are less likely to break it.

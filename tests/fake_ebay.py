@@ -105,7 +105,8 @@ def I(n):
 
 def item(n, title, price=100.0, minutes=60 * 24, cur="USD", country="US", opts=("FIXED_PRICE",), slab=None, **kw):
     """One listing as the API returns it, first listed `minutes` ago. `slab`: a graded card, with what its seller
-    entered: ("PSA", "10", "certificate number"), or () for nothing. Keys starting with _ are the fake's own."""
+    entered: ("PSA", "10", "certificate number"), or () for nothing. Keys starting with _ are the fake's own
+    (_name: the card name in its item details)."""
     if slab is not None:
         kw = {"condition": "Graded", "conditionId": "2750", "_slab": slab, **kw}
     n, at = I(n), Clock.ago(minutes=minutes).strftime("%Y-%m-%dT%H:%M:%S.000Z")
@@ -124,12 +125,13 @@ ITEM_URL = "https://api.ebay.com/buy/browse/v1/item/"
 
 class Ebay:
     """eBay. `site`: the website answers (True) or refuses everything (False). `stock`: the listings, as
-    API items; a search returns those whose title has every query word (an OR group: any of them), or
-    those filed under a catalogue number."""
+    API items; a search returns those whose title has every query word (an OR group: any of them; "-word": not
+    that one), or those filed under a catalogue number. `on_search`: called before each search."""
 
     def __init__(self):
         self.site, self.stock, self.quota = False, [], 5000
         self.token_code, self.search_code, self.details_code = 200, 200, 200
+        self.on_search = lambda: None
         self.reset()
 
     def reset(self):
@@ -142,7 +144,7 @@ class Ebay:
         out = []
         for it in self.stock:
             t = it["title"].lower()
-            if all(w in t for w in words) and all(any(a.strip() in t for a in g) for g in groups):
+            if all((w[1:] not in t) if w[0] == "-" else w in t for w in words) and all(any(a.strip() in t for a in g) for g in groups):
                 out.append(it)
         return sorted(out, key=lambda it: it["itemCreationDate"], reverse=True)
 
@@ -195,6 +197,7 @@ class Ebay:
         if url.startswith(ITEM_URL):
             return self.get_item(unquote(url[len(ITEM_URL):]))
         assert url == "https://api.ebay.com/buy/browse/v1/item_summary/search", url
+        self.on_search()
         self.searches += 1
         self.sent.append(dict(params, _token=headers["Authorization"], _at=Clock.now()))
         Clock.t += 0.6
@@ -208,8 +211,12 @@ class Ebay:
                                                            429: "The request limit has been reached for the resource."}
                                            .get(code, "Something failed.")}]})
         self.used += 1
-        assert ("q" in params) != ("epid" in params), params
-        found = self.find(params["q"]) if "q" in params else [it for it in self.stock if it.get("epid") == params["epid"]]
+        names = re.search(r",Card Name:\{([^}]*)\}", params.get("aspect_filter", ""))
+        assert ("q" in params) != ("epid" in params) or (names and "epid" not in params), params
+        assert len(params.get("q", "")) <= 100, params
+        found = [it for it in self.stock if it.get("epid") == params["epid"]] if "epid" in params else self.find(params.get("q", ""))
+        if names:
+            found = [it for it in found if it.get("_name") in names.group(1).split("|")]
         cond = re.search(r"conditionIds:\{([\d|]+)\}", params["filter"])
         if cond:
             found = [it for it in found if it["conditionId"] in cond.group(1).split("|")]
@@ -246,8 +253,10 @@ class Ebay:
             return Resp(404, {"errors": [{"errorId": 11001, "message": "The specified item Id was not found."}]})
         slab = it.get("_slab") or ()
         names = ("Professional Grader", "Grade", "Certification Number")
-        return Resp(200, {**{k: v for k, v in it.items() if not k.startswith("_")}, "conditionDescriptors": [
+        return Resp(200, {**{k: v for k, v in it.items() if not k.startswith("_")},
+                          **({"price": {"value": f"{it['_own']:.2f}", "currency": "USD"}} if it.get("_own") else {}), "conditionDescriptors": [
             {"name": n, "values": [{"content": GRADERS.get(v, v)}]} for n, v in zip(names, slab)],
+            "localizedAspects": [{"type": "STRING", "name": "Card Number", "value": it["_number"]}] if it.get("_number") else [],
             "estimatedAvailabilities": [{"estimatedAvailabilityStatus": "OUT_OF_STOCK" if it.get("_gone") else "IN_STOCK"}]})
 
 
@@ -268,7 +277,7 @@ def _simple(url, title, text, color, mention=None, silent=False):
 
 def _card(url, name, lst, grade, event="new", mention=None, **kw):
     CARDS.append({"watch": name, "id": lst["item_id"], "event": event, "mention": mention, "price": lst["price_low"],
-                  "grade": grade, "notes": "\n".join(lst.get("_notes") or ()), "unsure": bool(lst.get("_unsure"))})
+                  "grade": grade, "notes": "\n".join(lst.get("_notes") or ()), "unsure": bool(lst.get("_unsure")), "gone": bool(lst.get("_gone"))})
 
 
 _REAL_SIMPLE = m.send_simple_discord
@@ -280,12 +289,15 @@ def new_process():
     """Forget everything a new Python process would not know."""
     m.EBAY_BLOCK.update(fails=0, since=None, next_probe=0.0, reason=None, detail="")
     m.API.update(token=None, expires=0.0, limit=5000, used=0, reset=None, pace=1.0, last_full=None, warned=set(), pages={}, extra={},
-                 details_fails=0, details_from=0.0)
+                 details_fails=0, details_from=0.0, quiet=(0, 0, 1.0), uncovered=set())
     m._SESSION = None
     m._API_SESSION = EB
     m.TASK_CLOCK.clear()
     m.SWEEP_STATE.clear()
     m.BAND_TURNS.clear()
+    m.TARGET_SEEN.clear()
+    m.TARGET_FAILS.clear()
+    m.TARGET_HOLD.clear()
     m.LAST_SCAN.clear()
     m.PRIO_CLOCK["at"] = m.PASS_STOP["at"] = m.WEBHOOK_DEAD["status"] = None
     m._RATE_FACTOR[0] = 1.0

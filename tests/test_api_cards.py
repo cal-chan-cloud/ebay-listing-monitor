@@ -158,7 +158,7 @@ Clock.start, Clock.t = datetime(2026, 12, 23, 20, 0, tzinfo=timezone.utc), 0.0
 db = fresh_db("day")
 EB.reset()
 EB.stock = ([item(100 + i, "Rayquaza VMAX 218/203 Evolving Skies", 1100 + i, minutes=3000 + i, epid=EP) for i in range(30)]
-            + [item(140, "Rayquaza VMAX 218/203 Evolving Skies", 525, minutes=9000, epid=EP)]
+            + [item(140, "Rayquaza VMAX 218/203 Evolving Skies", 625, minutes=9000, epid=EP)]
             + [item(150 + i, "2021 Secret Full Art/Rayquaza VMAX PSA 10", 2000 + i, minutes=5000 + i, epid=EP, slab=("PSA", "10")) for i in range(5)])
 CARDS.clear(); POSTS.clear()
 segment(CFG, minutes=5)
@@ -196,8 +196,24 @@ _c = day(item(207, "Rayquaza VMAX 218/203 PSA 10", 1200, minutes=2, slab=("PSA",
 check("a PSA 10 by its title always @mentions", [c["mention"] for c in _c.values()], ["42"] * 4)
 ok("...with a warning when the details say PSA 9", "eBay's item details say PSA 9" in _c[I(207)]["notes"] and _c[I(207)]["unsure"], _c[I(207)])
 ok("...or that the card is ungraded", "ungraded card" in _c[I(208)]["notes"] and _c[I(208)]["unsure"], _c[I(208)])
-ok("...or that it's gone", "gone already" in _c[I(210)]["notes"], _c[I(210)])
+ok("...or that it's gone", "gone already" in _c[I(210)]["notes"] and [i for i, c in _c.items() if c["gone"]] == [I(210)], _c[I(210)])
 ok("...and just the certificate when they agree", "⚠️" not in _c[I(209)]["notes"] and "23456789" in _c[I(209)]["notes"] and not _c[I(209)]["unsure"], _c[I(209)])
+_c = day(*[item(250 + i, "Rayquaza VMAX 218/203 PSA 10", 1400 + i, minutes=2, slab=("PSA", "10"), _own=own) for i, own in enumerate((1450, 1500, None, 1380, 1404.5))])
+check("eBay's search lags behind the listing itself: its own price counts; no @mention if that isn't under the target",
+      sorted((i, c["mention"], c["price"], "search still shows $1,40" in c["notes"]) for i, c in _c.items()),
+      [(I(250), "42", 1450.0, True), (I(252), "42", 1402.0, False), (I(253), "42", 1380.0, True), (I(254), "42", 1404.5, False)])
+check("...nor a record of it", db.execute("SELECT COUNT(*) FROM seen WHERE item_id=?", (I(251),)).fetchone()[0], 0)
+_it = next(it for it in EB.stock if it["legacyItemId"] == I(251))
+del _it["_own"]
+_it["price"]["value"] = "1500.00"
+check("...until the search has caught up: an ordinary new listing", [(i, c["mention"], c["price"]) for i, c in day().items()], [(I(251), None, 1500.0)])
+_c = day(item(215, "Rayquaza VMAX 218/203 Holo", 599, minutes=2, slab=("PSA", "10")), item(216, "Rayquaza VMAX 218/203 Holo", 600, minutes=2, slab=("PSA", "10")),
+         item(217, "Rayquaza VMAX 218/203 PSA 10", 400, minutes=2, slab=("PSA", "10")))
+check("far under the target (below 40% of it) only a grade in the title counts", sorted((i, c["event"], c["mention"]) for i, c in _c.items()),
+      [(I(215), "new", None), (I(216), "new", "42"), (I(217), "new", "42")])
+_c = day(*[item(240 + i, "Rayquaza VMAX 218/203 PSA 10", 1210 + i, minutes=2, slab=("PSA", "10"), _number=n) for i, n in enumerate(("217/203", "218/203", "#218", "2021", "218"))])
+check("a warning when the details name another card number than 218", [(n - 240, "card number 217/203" in _c[I(n)]["notes"], _c[I(n)]["unsure"]) for n in range(240, 245)],
+      [(0, True, True)] + [(i, False, False) for i in range(1, 5)])
 EB.details_code = 500
 _c = day(item(211, "Rayquaza VMAX 218/203 Holo", 1300, minutes=2, slab=("PSA", "10")), item(212, "Rayquaza VMAX 218/203 PSA 10", 1301, minutes=2))
 check("details can't be read: a titled PSA 10 pings anyway, an unknown slab waits", list(_c), [I(212)])
@@ -217,6 +233,7 @@ check("found by a price search through the catalogue number and the grade", [(i,
 _bands = [s.get("q") or s["aspect_filter"][18:22] for s in EB.sent if s["sort"] == "price"]
 check("the price searches take turns: words, catalogue number", _bands[:2], ["rayquaza vmax psa 10", "Prof"])
 
+_db_day = db
 _c = day(item(230, "Rayquaza VMAX 218/203 PSA 10?", 1400, minutes=5000, slab=("BGS", "10")), minutes=16, cfg={**CFG, "sweeps": []})
 check("...never pinging a slab that turns out to have another grade", (_c, EB.details), ({}, [I(230)]))
 _c = day(item(231, "Rayquaza VMAX 218/203 Holo", 1600, minutes=2, slab=("PSA", "10")))
@@ -226,9 +243,216 @@ check("a slab the seller has corrected to PSA 9 meanwhile: no @mention, and it i
       ([c["grade"] for c in _c.values()], day(minutes=16), db.execute("SELECT grade FROM details WHERE item_id=?", (I(231),)).fetchone()),
       (["psa10"], {}, ("psa9",)))
 
+print("== target searches: several cards at once, every minute ==")
+_stock_day = EB.stock
+RAY, TYRA = CFG["watches"][0], {"name": "Tyra", "queries": ["tyranitar v 155/163"], "match_any": [["tyranitar", "155/163"]], "grades": ["ungraded", "psa10", "psa9"],
+                                "min_price": 100, "price_band_query": "tyranitar v 155 psa 10",
+                                "price_alerts": [{"grade": "psa10", "at_or_below": 500, "mention": "42"}]}
+TS = {"watches": ["Ray", "Tyra"], "card_names": ["Rayquaza VMAX", "Tyranitar V"], "words": "(218,155,secret) -japanese"}
+TCFG = {**CFG, "watches": [RAY, TYRA], "sweeps": [{"query": "(rayquaza,tyranitar)", "watches": ["Ray", "Tyra"]}], "target_searches": [TS]}
+_t = next(t for t in m.scan_tasks(m.effective_config(TCFG)) if t["kind"] == "target")
+_p = P(_t["query"], params=_t["params"])
+check("the request: card names and grade from the item details, title words, from the lowest floor to the highest target", _p,
+      {"q": "(218,155,secret) -japanese", "limit": "200", "sort": "price", "category_ids": "183454",
+       "aspect_filter": f"categoryId:183454,Professional Grader:{{{GRADERS['PSA']}}},Grade:{{10}},Card Name:{{Rayquaza VMAX|Tyranitar V}}",
+       "filter": "buyingOptions:{FIXED_PRICE},itemLocationRegion:NORTH_AMERICA,price:[200.00..1500.00],priceCurrency:USD"})
+check("...without words, and up to a higher price", (lambda t: ("q" in P(t["query"], params=t["params"]), t["params"]["_udhi"], t["high"]))(
+      m.target_task({**TS, "words": None, "max_price": 2600}, {"Ray": RAY, "Tyra": TYRA}, 60.0)), (False, "2600.00", 2600))
+check("its results needn't share a word", m._query_tokens(_t["query"]), [])
+check("a card without a target for that grade isn't in it", [m.target_task({**TS, **k}, {"Ray": RAY, "Tyra": {**TYRA, "price_alerts": []}}, 60.0) and "Ray"
+      for k in ({}, {"grade": "bgs10"}, {"card_names": []})], ["Ray", None, None])
+_c = m.effective_config(TCFG)
+_every = lambda: {(t["kind"], t["watches"][0]): m.task_every(t) for t in m.scan_tasks(_c)}
+new_process()
+check("how often: targets every minute, group searches every 3, a covered card's own price search every hour", _every(),
+      {("target", "Ray"): 60, ("sweep", "Ray"): 180, ("band", "Ray"): 3600, ("band", "Tyra"): 3600})
+m.API["uncovered"] = {"Tyra"}
+check("...every 10 minutes if the target search has lost the card", _every()[("band", "Tyra")], 600)
+new_process()
+_other = {**_c, "target_searches": [{**TS, "watches": ["Ray"]}]}
+check("...or if none covers it", [m.task_every(t) for t in m.scan_tasks(_other) if t["kind"] == "band"], [3600, 600])
+keys(False)
+check("on the website there are none", [t["kind"] for t in m.scan_tasks({**TCFG, "sweep_interval_seconds": 30, "price_band_interval_seconds": 600})], ["sweep", "band", "band"])
+keys(True)
+
+Clock.start, Clock.t = datetime(2026, 12, 23, 20, 0, tzinfo=timezone.utc), 0.0
+db = fresh_db("targets")
+EB.reset()
+RN, TN = {"slab": ("PSA", "10"), "_name": "Rayquaza VMAX"}, {"slab": ("PSA", "10"), "_name": "Tyranitar V"}
+EB.stock = ([item(500 + i, "Rayquaza VMAX 218/203 PSA 10", 1510 + 10 * i, minutes=9000 + i, epid=EP, **RN) for i in range(8)]
+            + [item(520 + i, "Tyranitar V 155/163 PSA 10", 600 + 10 * i, minutes=9000 + i, **TN) for i in range(8)]
+            + [item(540, "Tyranitar V 155/163 PSA 9", 300, minutes=9000, slab=("PSA", "9"), _name="Tyranitar V"),
+               item(508, "Rayquaza VMAX 218/203 PSA 10", 2000, minutes=9000, epid=EP, **RN)])
+TCFG["target_searches"] = [{**TS, "max_price": 2600}]
+CARDS.clear()
+segment(TCFG, minutes=5)
+check("first run: silent, all recorded", (CARDS, db.execute("SELECT COUNT(*) FROM seen").fetchone()[0]), ([], 18))
+
+
+def cut(n, price, minutes=7, after=150, cfg=TCFG, **change):
+    """A price cut `after` seconds into a segment -> (event, mention) and the seconds until the ping, by the way it came."""
+    it, at = next(it for it in EB.stock if it["legacyItemId"] == I(n)), Clock.t + after
+
+    def now():
+        if Clock.t >= at:
+            it["price"]["value"] = f"{price:.2f}"
+            it.update(change)
+    CARDS.clear()
+    EB.on_search = now
+    try:
+        segment(cfg, minutes=minutes)
+    finally:
+        EB.on_search = lambda: None
+    row = db.execute("SELECT via, ts FROM pings WHERE item_id=? ORDER BY ts DESC LIMIT 1", (I(n),)).fetchone() or (None, None)
+    wait = (datetime.fromisoformat(row[1]) - Clock.start).total_seconds() - at if row[1] else None
+    return [(c["event"], c["mention"], c["price"]) for c in CARDS if c["id"] == I(n)], row[0], wait
+
+
+_e, _via, _wait = cut(500, 1450)
+ok(f"a price cut under the target: an @mention {_wait:.0f} s later", _e == [("price_alert", "42", 1450.0)] and _via == "target" and _wait <= 70, (_e, _via, _wait))
+_e, _via, _wait = cut(521, 500)
+ok(f"...for each card at its own target ({_wait:.0f} s)", _e == [("price_alert", "42", 500.0)] and _via == "target" and _wait <= 70, (_e, _via, _wait))
+_e, _via, _wait = cut(508, 1800)
+ok("...one that stays above it is an ordinary price drop, just as fast", _e == [("drop", None, 1800.0)] and _via == "target" and _wait <= 70, (_e, _via, _wait))
+check("...said once", day(cfg=TCFG), {})
+_it = next(it for it in EB.stock if it["legacyItemId"] == I(503))
+_it["price"]["value"], _it["_own"] = "1450.00", 1600
+CARDS.clear(); EB.details.clear()
+segment(TCFG, minutes=35)
+check("under the target in the search only: looked up every 15 minutes, not every minute, and no @mention", (EB.details.count(I(503)), [c for c in CARDS if c["id"] == I(503)]), (3, []))
+_it["_own"] = 1440
+check("...once it really is, an @mention at its own price", [(c["event"], c["mention"], c["price"]) for i, c in day(cfg=TCFG).items() if i == I(503)], [("price_alert", "42", 1440.0)])
+_words, EB.sent = "rayquaza vmax psa 10", []
+segment({**TCFG, "sweeps": []}, minutes=125)
+_own = [s for s in EB.sent if s["sort"] == "price" and "Card Name" not in s.get("aspect_filter", "") and "tyranitar" not in s.get("q", "")]
+check("a covered card's own price search: hourly, always by its words (the target search has the item details already)", [s.get("q") for s in _own], [_words] * 3)
+_was, _t = EB.stock, next(t for t in m.scan_tasks(m.effective_config(TCFG)) if t["kind"] == "target")
+EB.stock, EB.sent = [item(1000 + i, "Rayquaza VMAX 218/203 PSA 10", 1510 + i, **RN) for i in range(430)], []
+check("over 200 in its window: the next pages too", (len(m.fetch_listings("www.ebay.com", _t["query"], params=_t["params"])), [s.get("offset") for s in EB.sent], m.API["pages"][_t["query"]]),
+      (430, [None, "200", "400"], 3))
+EB.stock = _was
+
+
+def appears(*new, after=200, minutes=8, cfg=TCFG):
+    """Listings that go up `after` seconds into a segment -> {number: (event, mention, via, seconds until the ping)}."""
+    at = Clock.t + after
+
+    def now():
+        while new_ and Clock.t >= at:
+            EB.stock.append(item(*new_[0][:2], **{**new_[0][2], "minutes": 0}))
+            new_.pop(0)
+    new_ = list(new)
+    CARDS.clear()
+    EB.on_search = now
+    try:
+        segment(cfg, minutes=minutes)
+    finally:
+        EB.on_search = lambda: None
+    return {int(c["id"]) - int(I(0)): (c["event"], c["mention"], *db.execute("SELECT via FROM pings WHERE item_id=?", (c["id"],)).fetchone(),
+            round((datetime.fromisoformat(db.execute("SELECT ts FROM pings WHERE item_id=?", (c["id"],)).fetchone()[0]) - Clock.start).total_seconds() - at)) for c in CARDS}
+
+
+_r = appears((550, "Rayquaza VMAX 218/203 PSA 10", {"price": 1400, **RN}), (551, "Tyranitar V 155/163 PSA 10", {"price": 700, **TN}))
+ok(f"new listings: under the target an @mention, above it a plain ping, both within a minute {[v[3] for v in _r.values()]}",
+   {k: v[:3] for k, v in _r.items()} == {550: ("new", "42", "target"), 551: ("new", None, "target")} and all(v[3] <= 70 for v in _r.values()), _r)
+_r = appears((552, "Rayquaza VMAX 218/203 PSA 10", {"price": 1300, "slab": ("PSA", "10")}))
+ok("one without a card name in its details: the group search finds it, within 3 minutes", _r.get(552, ())[:3] == ("new", "42", "sweep") and _r[552][3] <= 190, _r)
+
+m.meta_set(db, "api_usage", json.dumps({**json.loads(m.meta_get(db, "api_usage")), "last_full": Clock.now().isoformat()}))      # (no full pass for a while)
+EB.stock += [item(560, "Rayquaza VMAX 218/203 PSA 10", 1900, minutes=60 * 24 * 9, **RN)]                    # known to no search so far
+_rows = lambda n: db.execute("SELECT COUNT(*) FROM seen WHERE item_id=?", (I(n),)).fetchone()[0]
+_c = day(minutes=2, cfg={**TCFG, "sweeps": []})
+_n = (list(_c), _rows(560))
+m.meta_set(db, "api_usage", json.dumps({**json.loads(m.meta_get(db, "api_usage")), "last_full": None}))
+check("an older listing above the target isn't its business: the card's own searches ping it as one", (_n, list(day(minutes=3, cfg={**TCFG, "sweeps": []}))), (([], 0), [I(560)]))
+_c = day(item(561, "Rayquaza VMAX 218/203 PSA 10", 1350, minutes=60 * 24 * 9, **RN), minutes=2, cfg={**TCFG, "sweeps": []})
+check("...under the target it is", [(i, c["mention"]) for i, c in _c.items()], [(I(561), "42")])
+
+_raised = json.loads(json.dumps(TCFG))
+_raised["watches"][0]["price_alerts"][0]["below"] = 2000
+EB.stock += [item(570 + i, "Rayquaza VMAX 218/203 PSA 10", 1960 + i, minutes=60 * 24 * 9, **RN) for i in range(5)]
+_c = day(minutes=3, cfg=_raised)
+check("a raised target: what the monitor knew stays quiet, of older listings it never saw three ping at most", [(i, c["mention"]) for i, c in _c.items()],
+      [(I(570 + i), "42") for i in range(3)])
+check("...that's it", day(minutes=5, cfg=_raised), {})
+
+print("== does the target search still find the cards? ==")
+POSTS.clear()
+code, out, _log = segment(TCFG, minutes=5)
+_full = re.search(r"they saw (\d+) of the (\d+) listings", LOG.getvalue()[-200000:])
+ok("every full pass compares it with the cards' own searches", bool(_full) and int(_full[1]) >= 0.9 * int(_full[2]) > 9, _full and _full[0])
+for it in EB.stock:
+    if it.get("_name") == "Tyranitar V":
+        it["_name"] = "Tyranitar V (Alternate)"            # eBay renames the card
+_force = lambda: m.meta_set(db, "api_usage", json.dumps({**json.loads(m.meta_get(db, "api_usage")), "last_full": None}))
+_force()
+_n = len(EB.sent)
+code, out, _log = segment(TCFG, minutes=25)
+check("one card gets lost: a silent note names it", [(p["title"], p["silent"], p["mention"], "for: Tyra." in p["text"]) for p in POSTS], [("ℹ️ Fast price search", True, None, True)])
+_own = [s for s in EB.sent[_n:] if s.get("q") == "tyranitar v 155 psa 10"]
+ok(f"...and its own price search is back to every 10 minutes ({len(_own)} in 25)", len(_own) == 3 and len([s for s in EB.sent[_n:] if s.get("q") == "rayquaza vmax psa 10"]) == 1)
+_n = len(EB.sent)
+segment(TCFG, minutes=25)
+check("...in the next runs too, without another note", (len([s for s in EB.sent[_n:] if s.get("q") == "tyranitar v 155 psa 10"]), len(POSTS)), (3, 1))
+for it in EB.stock:
+    if it.get("_name") == "Tyranitar V (Alternate)":
+        it["_name"] = "Tyranitar V"
+_force()
+segment(TCFG, minutes=5)
+check("...until a full pass sees that it's back", m.meta_get(db, "target_uncovered"), "[]")
+POSTS.clear()
+_was, EB.stock = EB.stock, [{k: v for k, v in it.items() if k != "_name"} for it in EB.stock]
+segment(TCFG, minutes=5)
+check("a target search that returns nothing at all is noticed at once", [("returned nothing" in p["text"], "Ray, Tyra" in p["text"]) for p in POSTS], [(True, True)])
+EB.stock = _was
+_force()
+segment(TCFG, minutes=5)
+check("...and when it's back", (m.meta_get(db, "target_uncovered"), len(POSTS)), ("[]", 1))
+
+POSTS.clear()
+_mine = lambda sent: [s for s in sent if "Card Name" in s.get("aspect_filter", "")]
+_n = len(EB.sent)
+EB.search_code = lambda n: 400 if _mine(EB.sent[-1:]) and len(_mine(EB.sent[_n:])) % 5 else 200
+segment(TCFG, minutes=16)
+check("a target search refused four times in a row, then answered, and again: nothing to say", ([p["title"] for p in POSTS], m.meta_get(db, "target_uncovered")), ([], "[]"))
+_n = len(EB.sent)
+EB.search_code = lambda n: 400 if len(_mine(EB.sent[_n:])) > 2 and _mine(EB.sent[-1:]) else 200
+_force()
+code, out, _log = segment({**TCFG, "api": {"poll_interval_seconds": 900}}, minutes=35)
+check("refused from the third time on while eBay answers the others: said once, silently", [(p["title"], p["silent"], "gets no answer" in p["text"], "Ray, Tyra" in p["text"]) for p in POSTS],
+      [("ℹ️ Fast price search", True, True, True)])
+check("...what it saw before doesn't count in the full passes after", (len(re.findall(r"\(full scan", _log)), m.meta_get(db, "target_uncovered")), (2, '["Ray", "Tyra"]'))
+_own = [s["_at"] for s in EB.sent[_n:] if s["sort"] == "price" and not _mine([s])]
+ok(f"...the cards' own price searches are back to every 10 minutes ({len(_own)} in 35)", code == 0 and 7 <= len(_own) <= 9, _own)
+_n = len(EB.sent)
+EB.search_code = 200
+_force()
+segment(TCFG, minutes=5)
+check("...until it answers again", (m.meta_get(db, "target_uncovered"), len(POSTS)), ("[]", 1))
+POSTS.clear()
+EB.search_code = 500
+segment(TCFG, minutes=30)
+check("eBay answers nobody: that's the outage notice's business", ([p["title"] for p in POSTS if p["title"] == "ℹ️ Fast price search"], m.meta_get(db, "target_uncovered")), ([], "[]"))
+EB.search_code = 200
+
+print("== the quiet hours ==")
+new_process()
+m.set_api_pace(m.effective_config(REAL))
+_at = lambda h, month=12: m.api_slowdown(datetime(2026, month, 24, h, 30, tzinfo=timezone.utc))
+check("10 PM to 5 AM Pacific, winter and summer", ([h for h in range(24) if _at(h) == 2], [h for h in range(24) if _at(h, 7) == 2]), (list(range(6, 13)), list(range(5, 12))))
+_from = datetime(2026, 12, 24, 5, 30, tzinfo=timezone.utc)
+check("they count half", (m.full_speed_seconds(_from, _from + timedelta(hours=2)), m.full_speed_seconds(_from, _from)), (1800 + 5400 / 2, 0.0))
+check("no quiet hours set: always full speed", (m.set_api_pace({**m.effective_config(REAL), "quiet_from_hour": 0, "quiet_to_hour": 0}), _at(8))[1], 1.0)
+_t = [{"every": 60.0, "query": "x"}]
+m.API["pages"]["x"] = 2
+check("a search that needs two pages counts twice", m.fast_calls_per_second(_t), 2 / 60)
+
 print("== when the rules change ==")
+db = _db_day                                                  # (back to the day with the card)
+m.DB_PATH = os.path.join(_TMPD, "day.db")
+EB.stock = _stock_day
 _it = next(it for it in EB.stock if it["legacyItemId"] == I(140))
-_it.update(conditionId="2750", condition="Graded", _slab=("PSA", "10", "140978564"))        # known since the first run as a $525 raw copy
+_it.update(conditionId="2750", condition="Graded", _slab=("PSA", "10", "140978564"))        # known since the first run as a $625 raw copy
 m.MATCHER_VERSION += "-next"
 _c = day(item(220, "Rayquaza VMAX 218/203", 1105, minutes=2))
 check("an old 'raw' copy turns out to be a slab: recorded quietly; the new listing pings", list(_c), [I(220)])
@@ -272,8 +496,8 @@ _sent, _real_post = [], m.requests.post
 m.requests.post = lambda url, json=None, timeout=None, **k: _sent.append(json) or Resp(204)
 
 
-def ping(price=1400.0, feedback=(484, 100.0), notes=(), unsure=False, **kw):
-    x = {**L(item(300, LABEL, price, minutes=3)), "feedback": feedback, "_notes": list(notes), "_unsure": unsure}
+def ping(price=1400.0, feedback=(484, 100.0), notes=(), unsure=False, gone=False, **kw):
+    x = {**L(item(300, LABEL, price, minutes=3)), "feedback": feedback, "_notes": list(notes), "_unsure": unsure, "_gone": gone}
     _REAL_CARD("https://discord.test/wh", "Rayquaza VMAX Alt Art 218/203 (Evolving Skies)", x, "psa10", **kw)
     e = _sent[-1]["embeds"][0]
     return _sent[-1]["content"], e["description"], {f["name"]: f["value"] for f in e["fields"]}
@@ -284,6 +508,7 @@ check("a target ping's first line", _t.split(" · ")[:3], ["<@42> 🔔 $1,400.00
 check("the seller's feedback is a field, without a warning", (_f["Seller feedback"], "⚠️" in _d), ("484 (100% positive)", False))
 _t, _d, _f = ping(mention="42", alert_threshold=1500.0, notes=["📇 note one", "Certificate [1](https://x)"], unsure=True)
 ok("a doubtful one says so on the phone too", "PSA 10 · CHECK THE PHOTO · $100" in _t and "📇 note one\nCertificate [1](https://x)\n\n**[View" in _d, (_t, _d))
+ok("...and one that is probably gone", "PSA 10 · PROBABLY GONE · $100" in ping(mention="42", alert_threshold=1500.0, gone=True)[0])
 ok("almost no history: a warning", "almost no history** (feedback score 3)" in ping(feedback=(3, 100.0))[1])
 ok("...not on a $40 card", "⚠️" not in ping(price=40.0, feedback=(0, 0.0))[1])
 ok("poor feedback: a warning", "only 91.5% positive" in ping(feedback=(2210, 91.5))[1])
@@ -299,16 +524,45 @@ new_process()
 EB.quota = 5000
 _c = m.effective_config(REAL)
 check("no warnings", quiet_warnings(REAL), [])
-_day = sum(86400 / t["every"] for t in m.scan_tasks(_c)) + (m.full_pass_searches(_c) + 5) * 86400 / _c["poll_interval_seconds"]
-ok(f"a day costs about {_day:,.0f} of 5,000 calls", _day < 0.93 * 5000)
+m.set_api_pace(_c)
+_from = datetime(2026, 12, 24, 8, tzinfo=timezone.utc)
+_secs = m.full_speed_seconds(_from, _from + timedelta(days=1))
+_day = _secs * (m.fast_calls_per_second(m.scan_tasks(_c)) + (m.full_pass_searches(_c) + 5) / _c["poll_interval_seconds"])
+ok(f"a day costs about {_day:,.0f} of 5,000 calls", _day < 0.95 * 5000)
+_tt = [t for t in m.scan_tasks(_c) if t["kind"] == "target"]
+check("every price target is in a target search, which looks from its card's price floor to past the target",
+      (sorted(n for t in _tt for n in t["watches"]), [(w["name"], r["below"]) for t in _tt for w in REAL["watches"] if w["name"] in t["watches"]
+       for r in m.parse_price_alerts(w) if not t["low"] <= m.band_floor(w, r) < r["below"] <= t["high"]]),
+      (sorted(w["name"] for w in REAL["watches"] if w.get("price_alerts")), []))
+for _w, _name, _title, _want in [       # card names and titles of live listings, 2026-12-24
+    ("Rayquaza VMAX", "Rayquaza VMAX", LABEL, True), ("Rayquaza VMAX", "Rayquaza VMAX", "PSA 10 Rayquaza VMAX - 218/203 - Evolving Skies - Pokemon", True),
+    ("Rayquaza VMAX", "Rayquaza VMAX", "2021 POKEMON SWORD & SHIELD EVOLVING SKIES #111 FULL ART/RAYQUAZA VMAX PSA 10", False),
+    ("Giratina V", "Giratina V", "POKEMON LOST ORIGIN GIRATINA V ALT ART #186 - ENGLISH - PSA 10", True),
+    ("Giratina V", "Giratina V", "2022 Pokemon Japanese Giratina V Lost Abyss 111/100 PSA 10", False),
+    ("Mew ex", "Mew Ex", "PSA 10 GEM MINT Pokemon Mew ex Paldean Fates Special Illustration Rare 232/091", True),
+    ("Tyranitar V", "Tyranitar V", "PSA 10 Tyranitar V - 155/163 - Battle Styles - Pokemon", True),
+    ("Mewtwo & Mew", "Mewtwo & Mew GX", "2019 POKEMON SUN & MOON BLACK STAR PROMOS #SM191 FULL ART/MEWTWO & MEW GX PSA 10", True),
+    ("Mewtwo & Mew", "Mewtwo & Mew GX", "2019 POKEMON JAPANESE SM-P PROMO MEWTWO & MEW GX SPECIAL JUMBO PIKACHU PSA 10", False),
+    ("Espeon & Deoxys", "Espeon & Deoxys GX", "2020 POKEMON SUN & MOON BLACK STAR PROMOS #SM240 ESPEON & DEOXYS GX PSA 10", True)]:
+    _t = next(t for t in _tt if any(n.startswith(_w) for n in t["watches"]))
+    EB.stock = [item(1, _title, (_t["low"] + _t["high"]) / 2, slab=("PSA", "10"), _name=_name)]
+    check(f"...{'finds' if _want else 'skips'} {_title[:80]}", len(m.fetch_listings("www.ebay.com", _t["query"], params=_t["params"])), int(_want))
 ok("every price target has a price search by catalogue number too",
    all(len(t["api_queries"]) == 2 and t["api_queries"][1].endswith(" psa10") for t in m.scan_tasks(_c) if t["kind"] == "band"))
 _bad = json.loads(json.dumps(REAL))
+_bad.update(target_searches=[{"watches": ["Nobody", REAL["watches"][-1]["name"]], "card_names": ["A|B"], "words": "(a,b", "max_price": "9", "grades": "psa10"}, 5, {}], api={"quiet_from_hour": 25})
 _bad["watches"][0].update(api_queries="epid:1", catalog={"epids": "12", "number": "x", "nto": []})
 _bad["watches"][1]["queries"].append("epid:5")
 _bad["watches"][2]["api_queries"] = ["epid:5 rwa"]
 check("mistakes in them are named", [any(k in w for w in quiet_warnings(_bad)) for k in
-      ("'api_queries' must be a list", "needs \"epids\"", "needs \"title\"", "digits only", "unknown key 'nto'", "'epid:5'", "'epid:5 rwa'")], [True] * 7)
+      ("'api_queries' must be a list", "needs \"epids\"", "needs \"title\"", "digits only", "unknown key 'nto'", "'epid:5'", "'epid:5 rwa'",
+       "target search #0: needs \"card_names\"", "'words'='(a,b'", "'max_price'='9'", "unknown key 'grades'", "unknown watch 'Nobody'", "has no price target",
+       "target search #1: must be an object", "target search #2: needs", "'quiet_from_hour'=25")], [True] * 16)
+_ts = REAL["target_searches"][0]
+check("...a list of nonsense, or none, stops nothing", [len(m.scan_tasks(m.effective_config({**REAL, "target_searches": x})))
+      for x in ([5, {}, None, {**_ts, "watches": 7}, {**_ts, "watches": _ts["watches"][0]}, {**_ts, "card_names": "Mew"}], "x", 7, None)], [9] * 4)
+check("...words that are none are left out", P("details:x psa10", params=m.target_task({**_ts, "words": 7}, {w["name"]: w for w in REAL["watches"]}, 60.0)["params"]).get("q"), None)
+ok("...and named", sum("needs \"watches\"" in w for w in quiet_warnings({**REAL, "target_searches": [{**_ts, "watches": 7}, {**_ts, "watches": [["x"]]}]})) == 1)
 ok("the keys and tokens never reached a log", not NOTE.search(LOG.getvalue()))
 
 finish()
