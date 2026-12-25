@@ -40,17 +40,18 @@
       "max_price": 3300
     }
   ],
-  "_sweeps_note": "Grouped searches (2026-10-18) for near-instant pings: each sweep is ONE eBay OR search, newest first, 240 results, Buy It Now only, whose results go through every listed watch's own rules. A sweep holding a price-target watch runs every sweep_priority_interval_seconds, the rest every sweep_interval_seconds; price bands (each price_alerts rule: price_band_query, Buy It Now, between the floor and the target) every price_band_interval_seconds catch OLD listings cut under a target; they only ever raise target pings. Full passes of every watch's own queries run in the remaining request budget. Terms are names every genuine title carries (eBay returns NOTHING past ~10 OR alternatives: 10 worked, 12 gave 0 results on 2026-10-18); measure changes with corpus.yml ab_mode=sweeps. 2026-10-21: eBay itself shows a new listing in search ~3.2 min after it goes live (tools/fresh_probe.py: same for every URL variant, no cache to bust), so the monitor's own share is the wait for the next sweep; 4 groups, all every 30 s, keep that ~30 s for every watch (6 groups at 30/60 s left the 60 s ones ~55 s behind, the request budget running ~5 sweeps a minute).",
+  "_sweeps_note": "Grouped searches (2026-10-18) for near-instant pings: each sweep is ONE eBay OR search, newest first, 240 results, Buy It Now only, whose results go through every listed watch's own rules. A sweep holding a price-target watch runs every sweep_priority_interval_seconds, the rest every sweep_interval_seconds; price bands (each price_alerts rule: price_band_query, Buy It Now, between the floor and the target) every price_band_interval_seconds catch OLD listings cut under a target; they only ever raise target pings. Full passes of every watch's own queries run in the remaining request budget. Terms are names every genuine title carries (eBay's website returns NOTHING past ~10 OR alternatives: 10 worked, 12 gave 0 results on 2026-10-18; its API takes 13 (2026-12-24) but cuts a search at 100 characters, so a sweep may have a longer \"api_query\"); measure changes with corpus.yml ab_mode=sweeps. 2026-10-21: eBay itself shows a new listing in search ~3.2 min after it goes live (tools/fresh_probe.py: same for every URL variant, no cache to bust), so the monitor's own share is the wait for the next sweep; 4 groups, all every 30 s, keep that ~30 s for every watch (6 groups at 30/60 s left the 60 s ones ~55 s behind, the request budget running ~5 sweeps a minute).",
   "sweep_interval_seconds": 30,
   "sweep_priority_interval_seconds": 30,
   "price_band_interval_seconds": 600,
   "sweeps": [
-    {"query": "(giratina,mew,mewtwo,rayquaza,luffy,op05,st26,charizard)",
-     "watches": ["Giratina V Alt Art 186/196 (Lost Origin)", "Mew ex 232/091 SIR (Paldean Fates)", "Mewtwo & Mew GX SM191 TAG TEAM (Black Star Promo)", "Rayquaza VMAX Alt Art 218/203 (Evolving Skies)", "Rayquaza V Alt Art 194/203 (Evolving Skies)", "Rayquaza EX 123/124 Full Art (Dragons Exalted)", "Rayquaza 3/17 Holo (POP Series 1)", "Giratina 10/127 — Platinum Holo Rare (English, 2009)", "Rayquaza 144/BW-P — Nobunaga's Ambition Promo (Japanese, 2012)", "Luffy ST26-005 SP", "Luffy OP05-119 SEC (Alt / Manga Art)", "Luffy ST10-006 One Piece Day Dallas Promo", "Charizard 100/97 — EX Dragon Secret Rare (English, 2003)"]},
+    {"query": "(giratina,mew,mewtwo,rayquaza,luffy,op05,st26,charizard,celebi,deoxys)",
+     "watches": ["Giratina V Alt Art 186/196 (Lost Origin)", "Mew ex 232/091 SIR (Paldean Fates)", "Mewtwo & Mew GX SM191 TAG TEAM (Black Star Promo)", "Rayquaza VMAX Alt Art 218/203 (Evolving Skies)", "Rayquaza V Alt Art 194/203 (Evolving Skies)", "Rayquaza EX 123/124 Full Art (Dragons Exalted)", "Rayquaza 3/17 Holo (POP Series 1)", "Giratina 10/127 — Platinum Holo Rare (English, 2009)", "Rayquaza 144/BW-P — Nobunaga's Ambition Promo (Japanese, 2012)", "Luffy ST26-005 SP", "Luffy OP05-119 SEC (Alt / Manga Art)", "Luffy ST10-006 One Piece Day Dallas Promo", "Charizard 100/97 — EX Dragon Secret Rare (English, 2003)", "Tree of Beginning's Mew — 10th Movie Commemoration Set (Japanese, 2007)", "Timeless Celebi — 10th Movie Commemoration Set (Japanese, 2007)", "Visitor Deoxys — 10th Movie Commemoration Set (Japanese, 2007)"]},
     {"query": "(squirtle,wartortle,growlithe,arcanine,gyarados,dragonair,ninetales,ninetails,articuno,tyranitar)",
      "watches": ["Squirtle 007/018 McDonald's Promo (Japanese, 2002 e-Series)", "Squirtle No.007 — 1999 Japanese Squirtle Deck / Intro Pack (Japanese)", "Wartortle No.008 — 1999 Japanese Squirtle Deck / Intro Pack (Japanese)", "Growlithe #058 Vending Series 3 (Japanese, 1998)", "Light Arcanine No.059 — Neo Destiny (Japanese, 2001)", "Shining Gyarados 65/64 — Neo Revelation Secret Rare (English, 2001)", "Dark Dragonair 38/110 Reverse Holo — Legendary Collection (English, 2002)", "Morty's Ninetales 020/141 — Pokemon VS (Japanese, 2001)", "Articuno Holo #144 — 1998 Japanese Red/Green Quick Starter Gift Set", "Tyranitar V 155/163 Alt Full Art (Battle Styles)"]},
-    {"query": "(houndoom,slowking,azumarill,piplup,psyduck,wailord,espeon,lugia,umbreon)",
-     "watches": ["Houndoom H11/H32 — Aquapolis Holo Rare (English, 2003)", "Slowking H22/H32 — Aquapolis Holo Rare (English, 2003)", "Azumarill H4/H32 — Aquapolis Holo Rare (English, 2003)", "Blastoise & Piplup GX 215/236 Alt Full Art (Cosmic Eclipse)", "Slowpoke & Psyduck GX 218/236 Alt Full Art (Unified Minds)", "Magikarp & Wailord GX 161/181 Alt Full Art (Team Up)", "Espeon No.196 Crossing the Ruins (JP Neo Discovery) Holo", "Espeon 1/75 Neo Discovery Holo Rare (English)", "Lugia 9/111 Neo Genesis Holo Rare (English)", "Lugia ex 031/PLAY — 4th Season Players Club Promo (Japanese, 2006)", "Karen's Umbreon 091/141 (Pokemon VS, JP)", "Umbreon H29/H32 — Aquapolis Holo Rare (English, 2003)", "Espeon & Deoxys GX SM240 TAG TEAM (Black Star Promo)"]}
+    {"query": "(houndoom,slowking,azumarill,piplup,psyduck,wailord,espeon,lugia,umbreon,latias)",
+     "api_query": "(houndoom,slowking,azumarill,piplup,psyduck,wailord,espeon,lugia,umbreon,latias,latios,jirachi)",
+     "watches": ["Houndoom H11/H32 — Aquapolis Holo Rare (English, 2003)", "Slowking H22/H32 — Aquapolis Holo Rare (English, 2003)", "Azumarill H4/H32 — Aquapolis Holo Rare (English, 2003)", "Blastoise & Piplup GX 215/236 Alt Full Art (Cosmic Eclipse)", "Slowpoke & Psyduck GX 218/236 Alt Full Art (Unified Minds)", "Magikarp & Wailord GX 161/181 Alt Full Art (Team Up)", "Espeon No.196 Crossing the Ruins (JP Neo Discovery) Holo", "Espeon 1/75 Neo Discovery Holo Rare (English)", "Lugia 9/111 Neo Genesis Holo Rare (English)", "Lugia ex 031/PLAY — 4th Season Players Club Promo (Japanese, 2006)", "Karen's Umbreon 091/141 (Pokemon VS, JP)", "Umbreon H29/H32 — Aquapolis Holo Rare (English, 2003)", "Espeon & Deoxys GX SM240 TAG TEAM (Black Star Promo)", "Explosive Birth Lugia — 10th Movie Commemoration Set (Japanese, 2007)", "Alto Mare's Latias — 10th Movie Commemoration Set (Japanese, 2007)", "Alto Mare's Latios — 10th Movie Commemoration Set (Japanese, 2007)", "Seven Nights Jirachi — 10th Movie Commemoration Set (Japanese, 2007)", "Lugia 237/SM-P — GX Starter Deck Campaign Promo (Japanese, 2018)"]}
   ],
   "watches": [
     {
@@ -1046,6 +1047,165 @@
       "_exclude_note": "Sibling excludes: 'Articuno 144 Zapdos 145 Moltres 146 ... Gift Set PSA 10' is the 3-card set (a $25k 'new PSA 10' false alert); is_lot misses it because the titles carry no '/denominator' numbers.",
       "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
       "_language_note": "language 'any': Japan-only 1998 gift-set product; _norm strips CJK so matching rides on 'articuno' + the gift-set name, and 'any' keeps terse listings a 'japanese' filter would drop.",
+      "language": "any",
+      "min_price": null,
+      "max_price": null
+    },
+    {
+      "name": "Explosive Birth Lugia — 10th Movie Commemoration Set (Japanese, 2007)",
+      "_typical_price": "asking ~$195-250 raw / ~$650-1,200 PSA 10 / ~$500-1,530 CGC 10 / ~$1,470-2,000 BGS 10 (US/CA sellers, 2026-12)",
+      "_note": "Pokemon, Japanese: one of the 11 holos of the 2007 '10th Movie Commemoration Set' (sold as a premium sheet for the 10th film; never printed in English). The cards carry NO collector number, only a small '10th' film-strip symbol, so a title is matched by (1) lugia + 'explosive birth' (or PSA's short 'Explsv.Brth'), (2) lugia + '10th movie' in its usual wordings, or (3) lugia + 2007 + movie / commemoration / 10th anniversary. Rejects the 1999 film's phone cards and postcards ('Lugia's Explosive Birth'), and 2006 '10th Anniversary' merchandise (UNO and playing cards, stickers, DVDs). Checked 2026-12-24 on 1,065 live listings (searches by name and by catalogue number): 514 are one of the eight 2007/2018 promos added that day, none counted as two of them, and the searches below return every Buy It Now one.",
+      "queries": [
+        "explosive birth lugia 10th movie",
+        "lugia 10th movie commemoration japanese"
+      ],
+      "api_queries": [
+        "lugia (explosive,10th)"
+      ],
+      "catalog": {"epids": ["8074481078"], "title": ["lugia"], "number": "249"},
+      "match_any": [["lugia", ["explosive birth", "explsv"]], ["lugia", ["10th movie", "movie 10th", "10th anniversary movie", "10th anniv movie", "10th anniv. movie", "10th pokemon movie", "10th comm", "tenth movie"]], ["lugia", "2007", ["movie", "commemorat", "10th anniv"]]],
+      "exclude": ["mewtwo", "entei", "celebi", "latias", "latios", "jirachi", "deoxys", "lucario", "manaphy", "1999", "phone card", "phonecard", "postcard", "post card", "pamphlet", "brochure", "poster", "flyer", "underlay", "dvd", "vhs", "coin", "stamp rally", "bottle cap", "deco chara", "playing card", "vstar universe", "/172"],
+      "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
+      "_language_note": "language 'any': Japan-only card, so its name and wording already gate identity, and 'any' keeps titles that don't say Japanese.",
+      "language": "any",
+      "min_price": null,
+      "max_price": null
+    },
+    {
+      "name": "Tree of Beginning's Mew — 10th Movie Commemoration Set (Japanese, 2007)",
+      "_typical_price": "asking ~$90-185 raw / ~$680-1,900 PSA 10 / ~$450-800 CGC 10 (US/CA sellers, 2026-12)",
+      "_note": "Pokemon, Japanese: one of the 11 holos of the 2007 '10th Movie Commemoration Set' (sold as a premium sheet for the 10th film; never printed in English). The cards carry NO collector number, only a small '10th' film-strip symbol, so a title is matched by (1) mew + 'tree of beginning' (also 'Tree/Bgng's', 'Beginning Tree'), (2) mew + '10th movie' in its usual wordings, or (3) mew + 2007 + movie / commemoration / 10th anniversary. 'mewtwo' is excluded ('mew' is part of it, and Striking Back Mewtwo is in the same set), and so is Rota's Mew 002/020 of the 2005 Movie Commemoration VS Pack.",
+      "queries": [
+        "tree of beginning's mew 10th movie",
+        "mew 10th movie commemoration japanese"
+      ],
+      "api_queries": [
+        "mew (beginning,beginnings,10th)"
+      ],
+      "catalog": {"epids": ["12074464413"], "title": ["mew"], "number": "151"},
+      "match_any": [["mew", ["tree of beginning", "tree of the beginning", "tree beginning", "beginnings mew", "beginning mew", "beginning tree", "tree/bgng"]], ["mew", ["10th movie", "movie 10th", "10th anniversary movie", "10th anniv movie", "10th anniv. movie", "10th pokemon movie", "10th comm", "tenth movie"]], ["mew", "2007", ["movie", "commemorat", "10th anniv"]]],
+      "exclude": ["mewtwo", "lugia", "entei", "celebi", "latias", "latios", "jirachi", "deoxys", "lucario", "manaphy", "rota", "002/020", "phone card", "phonecard", "postcard", "post card", "pamphlet", "brochure", "poster", "flyer", "underlay", "dvd", "vhs", "coin", "stamp rally", "bottle cap", "deco chara", "playing card", "vstar universe", "/172"],
+      "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
+      "_language_note": "language 'any': Japan-only card, so its name and wording already gate identity, and 'any' keeps titles that don't say Japanese.",
+      "language": "any",
+      "min_price": null,
+      "max_price": null
+    },
+    {
+      "name": "Alto Mare's Latias — 10th Movie Commemoration Set (Japanese, 2007)",
+      "_typical_price": "asking ~$60-150 raw / ~$480-835 PSA 10 / ~$250 CGC 10 (US/CA sellers, 2026-12)",
+      "_note": "Pokemon, Japanese: one of the 11 holos of the 2007 '10th Movie Commemoration Set' (sold as a premium sheet for the 10th film; never printed in English). The cards carry NO collector number, only a small '10th' film-strip symbol, so a title is matched by (1) latias + 'alto mare' (also 'Water City') + 2007 / 10th anniversary, (2) latias + '10th movie' in its usual wordings, or (3) latias + 2007 + movie / commemoration / 10th anniversary. The name alone is not enough: Alto Mare's Latias is also 011/018 of the 2002 Theater Limited VS Pack ($400 at PSA 1 to $10,000 at PSA 10), which is excluded, like listings of both Latias and Latios.",
+      "queries": [
+        "alto mare's latias 10th movie",
+        "latias 10th movie commemoration japanese"
+      ],
+      "api_queries": [
+        "latias (10th,2007,alto) -theater"
+      ],
+      "catalog": {"epids": ["23074486493"], "title": ["latias"], "number": "380"},
+      "match_any": [["latias", ["alto mare", "water city", "city of water"], ["2007", "10th anniv"]], ["latias", ["10th movie", "movie 10th", "10th anniversary movie", "10th anniv movie", "10th anniv. movie", "10th pokemon movie", "10th comm", "tenth movie"]], ["latias", "2007", ["movie", "commemorat", "10th anniv"]]],
+      "exclude": ["mewtwo", "lugia", "entei", "celebi", "latios", "jirachi", "deoxys", "lucario", "manaphy", "011/018", "012/018", "theater", "theatre", "phone card", "phonecard", "postcard", "post card", "pamphlet", "brochure", "poster", "flyer", "underlay", "dvd", "vhs", "coin", "stamp rally", "bottle cap", "deco chara", "playing card", "vstar universe", "/172"],
+      "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
+      "_language_note": "language 'any': Japan-only card, so its name and wording already gate identity, and 'any' keeps titles that don't say Japanese.",
+      "language": "any",
+      "min_price": null,
+      "max_price": null
+    },
+    {
+      "name": "Alto Mare's Latios — 10th Movie Commemoration Set (Japanese, 2007)",
+      "_typical_price": "asking ~$60-125 raw / ~$485-700 PSA 10 / ~$225-900 CGC 10 (US/CA sellers, 2026-12)",
+      "_note": "Pokemon, Japanese: one of the 11 holos of the 2007 '10th Movie Commemoration Set' (sold as a premium sheet for the 10th film; never printed in English). The cards carry NO collector number, only a small '10th' film-strip symbol, so a title is matched by (1) latios + 'alto mare' (also 'Water City') + 2007 / 10th anniversary, (2) latios + '10th movie' in its usual wordings, or (3) latios + 2007 + movie / commemoration / 10th anniversary. The name alone is not enough: Alto Mare's Latios is also 012/018 of the 2002 Theater Limited VS Pack, which is excluded, like listings of both Latias and Latios. PokePark's Latios 045/PCG-P ('Alto Mare Gondola Cruise') doesn't match either.",
+      "queries": [
+        "alto mare's latios 10th movie",
+        "latios 10th movie commemoration japanese"
+      ],
+      "api_queries": [
+        "latios (10th,2007,alto) -theater"
+      ],
+      "catalog": {"epids": ["15074482825"], "title": ["latios"], "number": "381"},
+      "match_any": [["latios", ["alto mare", "water city", "city of water"], ["2007", "10th anniv"]], ["latios", ["10th movie", "movie 10th", "10th anniversary movie", "10th anniv movie", "10th anniv. movie", "10th pokemon movie", "10th comm", "tenth movie"]], ["latios", "2007", ["movie", "commemorat", "10th anniv"]]],
+      "exclude": ["mewtwo", "lugia", "entei", "celebi", "latias", "jirachi", "deoxys", "lucario", "manaphy", "011/018", "012/018", "theater", "theatre", "phone card", "phonecard", "postcard", "post card", "pamphlet", "brochure", "poster", "flyer", "underlay", "dvd", "vhs", "coin", "stamp rally", "bottle cap", "deco chara", "playing card", "vstar universe", "/172"],
+      "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
+      "_language_note": "language 'any': Japan-only card, so its name and wording already gate identity, and 'any' keeps titles that don't say Japanese.",
+      "language": "any",
+      "min_price": null,
+      "max_price": null
+    },
+    {
+      "name": "Seven Nights Jirachi — 10th Movie Commemoration Set (Japanese, 2007)",
+      "_typical_price": "asking ~$60-120 raw / ~$245-520 PSA 10 / ~$150-720 CGC 10 (US/CA sellers, 2026-12)",
+      "_note": "Pokemon, Japanese: one of the 11 holos of the 2007 '10th Movie Commemoration Set' (sold as a premium sheet for the 10th film; never printed in English). The cards carry NO collector number, only a small '10th' film-strip symbol, so a title is matched by (1) jirachi + 'seven nights' / '7 nights', (2) jirachi + '10th movie' in its usual wordings, or (3) jirachi + 2007 + movie / commemoration / 10th anniversary. Rejects Forina's Jirachi 004/019 of the 2003 Movie Commemoration VS Pack.",
+      "queries": [
+        "seven nights jirachi 10th movie",
+        "jirachi 10th movie commemoration japanese"
+      ],
+      "api_queries": [
+        "jirachi (nights,night,10th)"
+      ],
+      "catalog": {"epids": ["10074487399"], "title": ["jirachi"], "number": "385"},
+      "match_any": [["jirachi", ["seven night", "7 night"]], ["jirachi", ["10th movie", "movie 10th", "10th anniversary movie", "10th anniv movie", "10th anniv. movie", "10th pokemon movie", "10th comm", "tenth movie"]], ["jirachi", "2007", ["movie", "commemorat", "10th anniv"]]],
+      "exclude": ["mewtwo", "lugia", "entei", "celebi", "latias", "latios", "deoxys", "lucario", "manaphy", "forina", "004/019", "wish maker", "phone card", "phonecard", "postcard", "post card", "pamphlet", "brochure", "poster", "flyer", "underlay", "dvd", "vhs", "coin", "stamp rally", "bottle cap", "deco chara", "playing card", "vstar universe", "/172"],
+      "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
+      "_language_note": "language 'any': Japan-only card, so its name and wording already gate identity, and 'any' keeps titles that don't say Japanese.",
+      "language": "any",
+      "min_price": null,
+      "max_price": null
+    },
+    {
+      "name": "Timeless Celebi — 10th Movie Commemoration Set (Japanese, 2007)",
+      "_typical_price": "asking ~$30-130 raw / ~$280-650 PSA 10 / ~$150-270 CGC 10 (US/CA sellers, 2026-12)",
+      "_note": "Pokemon, Japanese: one of the 11 holos of the 2007 '10th Movie Commemoration Set' (sold as a premium sheet for the 10th film; never printed in English). The cards carry NO collector number, only a small '10th' film-strip symbol, so a title is matched by (1) 'timeless celebi', (2) celebi + '10th movie' in its usual wordings, or (3) celebi + 2007 + movie / commemoration / 10th anniversary. Rejects the 2001 CoroCoro jumbo Timeless Celebi 001/J, and books, DVDs and phone cards of the 2001 film ('Celebi: A Timeless Encounter').",
+      "queries": [
+        "timeless celebi 10th movie",
+        "celebi 10th movie commemoration japanese"
+      ],
+      "api_queries": [
+        "celebi (timeless,10th)"
+      ],
+      "catalog": {"epids": ["25074468095"], "title": ["celebi"], "number": "251"},
+      "match_any": [["timeless celebi"], ["celebi", ["10th movie", "movie 10th", "10th anniversary movie", "10th anniv movie", "10th anniv. movie", "10th pokemon movie", "10th comm", "tenth movie"]], ["celebi", "2007", ["movie", "commemorat", "10th anniv"]]],
+      "exclude": ["mewtwo", "lugia", "entei", "latias", "latios", "jirachi", "deoxys", "lucario", "manaphy", "001/j", "001/002", "j promo", "corocoro", "encounter", "2001", "phone card", "phonecard", "postcard", "post card", "pamphlet", "brochure", "poster", "flyer", "underlay", "dvd", "vhs", "coin", "stamp rally", "bottle cap", "deco chara", "playing card", "vstar universe", "/172"],
+      "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
+      "_language_note": "language 'any': Japan-only card, so its name and wording already gate identity, and 'any' keeps titles that don't say Japanese.",
+      "language": "any",
+      "min_price": null,
+      "max_price": null
+    },
+    {
+      "name": "Visitor Deoxys — 10th Movie Commemoration Set (Japanese, 2007)",
+      "_typical_price": "asking ~$40-140 raw / ~$300-600 PSA 10 / ~$190-400 CGC 10 (US/CA sellers, 2026-12)",
+      "_note": "Pokemon, Japanese: one of the 11 holos of the 2007 '10th Movie Commemoration Set' (sold as a premium sheet for the 10th film; never printed in English). The cards carry NO collector number, only a small '10th' film-strip symbol, so a title is matched by (1) deoxys + 'visitor', (2) deoxys + '10th movie' in its usual wordings, or (3) deoxys + 2007 + movie / commemoration / 10th anniversary. Rejects the 2004 Sky-Splitting Deoxys lenticular 001/019 and paper goods of the 2004 film, and Space Center 91/107 with its '10th Anniversary' stamp.",
+      "queries": [
+        "visitor deoxys 10th movie",
+        "deoxys 10th movie commemoration japanese"
+      ],
+      "api_queries": [
+        "deoxys (visitor,10th)"
+      ],
+      "catalog": {"epids": ["9074472939"], "title": ["deoxys"], "number": "386"},
+      "match_any": [["deoxys", "visitor"], ["deoxys", ["10th movie", "movie 10th", "10th anniversary movie", "10th anniv movie", "10th anniv. movie", "10th pokemon movie", "10th comm", "tenth movie"]], ["deoxys", "2007", ["movie", "commemorat", "10th anniv"]]],
+      "exclude": ["mewtwo", "lugia", "entei", "celebi", "latias", "latios", "jirachi", "lucario", "manaphy", "2004", "sky-splitting", "splitting the sky", "fissure", "4j", "phone card", "phonecard", "postcard", "post card", "pamphlet", "brochure", "poster", "flyer", "underlay", "dvd", "vhs", "coin", "stamp rally", "bottle cap", "deco chara", "playing card", "vstar universe", "/172"],
+      "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
+      "_language_note": "language 'any': Japan-only card, so its name and wording already gate identity, and 'any' keeps titles that don't say Japanese.",
+      "language": "any",
+      "min_price": null,
+      "max_price": null
+    },
+    {
+      "name": "Lugia 237/SM-P — GX Starter Deck Campaign Promo (Japanese, 2018)",
+      "_typical_price": "asking ~$26-90 raw (still-sealed promo packs ~$90-220) / ~$135-300 PSA 10 / ~$80-195 CGC 10 (US/CA sellers, 2026-12)",
+      "_note": "Pokemon, Japanese: the holo Lugia given out with the 2018 GX Starter Decks, promo 237/SM-P (never printed in English). It is a plain Lugia, not a Lugia-GX: the 'GX' in PSA's label ('SM PROMO GX STARTER DECK CAMPAIGN #237 LUGIA-HOLO') names the decks. A title is matched by lugia + the number (237/SM-P, #237, Lugia 237), or lugia + 'GX starter deck' + campaign / promo. Rejects the 151/S-P Lugia of the 2020 VMAX Triple Starter Set and playing card #237 (a Hitmontop with a Lugia back). eBay has no catalogue number for it.",
+      "queries": [
+        "lugia 237/sm-p",
+        "lugia gx starter deck campaign promo japanese"
+      ],
+      "api_queries": [
+        "lugia (237,campaign,camp)"
+      ],
+      "match_any": [["lugia", ["237/sm-p", "sm-p 237", "237/smp", "237 sm promo", "#237", "no.237", "lugia 237", "promo 237"]], ["lugia", ["gx starter deck", "gx start deck", "gx starter set"], ["campaign", "camp", "promo", "sm-p"]]],
+      "exclude": ["ho-oh", "vmax", "triple", "suicune", "031/play", "hitmontop", "playing card"],
+      "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
+      "_language_note": "language 'any': Japan-only card, so its name and wording already gate identity, and 'any' keeps titles that don't say Japanese.",
       "language": "any",
       "min_price": null,
       "max_price": null

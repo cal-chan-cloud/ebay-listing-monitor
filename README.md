@@ -61,6 +61,14 @@ card game). Currently watching (English unless noted; grades: ungraded / PSA 10 
 - **Giratina 10/127 Platinum** — **English** 2009 Holo Rare (`giratina` + the full `10/127`; distinct from the Giratina V `186/196` price-alert watch)
 - **Morty's Ninetales 020/141 Pokemon VS** — **Japanese** 2001 gym-leader set (`morty`+`ninetales`; unique name, no number needed)
 - **Articuno Holo #144 Red/Green Gift Set** — **Japanese** 1998 Quick Starter Gift Set (`articuno` + the gift-set name, since bare `144` is just Articuno's Pokédex number)
+- **Seven cards of the 2007 10th Movie Commemoration Set** — **Japanese** holos without a collector number (only a small "10th" film-strip symbol), so they are matched by the card's name plus its nickname or "10th movie" (and by eBay's catalogue number when a title says neither):
+  - **Explosive Birth Lugia** (not the 1999 film's phone cards and postcards)
+  - **Tree of Beginning's Mew** (not Striking Back Mewtwo from the same set, nor Rota's Mew `002/020`)
+  - **Alto Mare's Latias** and **Alto Mare's Latios** (not the 2002 Theater Limited VS Pack cards of the same names, `011/018` and `012/018`; listings of both together are skipped)
+  - **Seven Nights Jirachi** (not Forina's Jirachi `004/019`)
+  - **Timeless Celebi** (not the 2001 CoroCoro jumbo `001/J`)
+  - **Visitor Deoxys** (not the 2004 Sky-Splitting Deoxys)
+- **Lugia 237/SM-P** — **Japanese** 2018 GX Starter Deck campaign promo (a plain Lugia, whatever the "GX" on PSA's label suggests; keyed on `lugia` + `237/SM-P` / `#237`, or the campaign's name)
 
 > Vintage grade note: for the older Rayquaza cards (3/17, 123/124), graded copies are
 > commonly **PSA 8/9**, which the house grade buckets treat as "other" and don't alert

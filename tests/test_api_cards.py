@@ -97,6 +97,66 @@ for start, epid, title, want in [       # titles and catalogue numbers of live l
 ]:
     ok(f"{'yes' if want else 'no ':3} {start} | {title[:84]} | {epid}", is_card(start, title, epid) == want)
 ok("a page with several cards to pick from: no", not is_card("Rayquaza VMAX", "Rayquaza VMAX pick your card", EP, itemGroupType="SELLER_DEFINED_VARIATIONS"))
+MOVIE = {"lugia": ("Explosive Birth Lugia", "8074481078"), "mew": ("Tree of Beginning's Mew", "12074464413"), "latias": ("Alto Mare's Latias", "23074486493"),
+         "latios": ("Alto Mare's Latios", "15074482825"), "jirachi": ("Seven Nights Jirachi", "10074487399"), "celebi": ("Timeless Celebi", "25074468095"),
+         "deoxys": ("Visitor Deoxys", "9074472939"), "237": ("Lugia 237/SM-P", None)}
+for card, title, want in [              # the 2007 movie cards (no number on them) and Lugia 237/SM-P: live titles, 2026-12-24
+    ("lugia", "EXPLOSIVE BIRTH LUGIA PROMO 10TH MOVIE SET POKEMON JAPANESE", True),
+    ("lugia", "2007 EXPLOSIVE BIRTH LUGIA-HOLO PSA 10", True),
+    ("lugia", "10th Movie Commemoration Explsv.Brth.Lugia-Hl. 10th Movie Comm. Promo PSA 9", True),
+    ("lugia", "NM Lugia 10th Movie Promo", True),
+    ("lugia", "Pokemon Explosive Birth Lugia Legendary Birds Phone Card BGS 9.5 GEM MINT", False),
+    ("lugia", "1999 Pokemon Phone Card Lugia's Explosive Birth Lugia Pikachu Ash Holo BGS 9 MT", False),
+    ("lugia", "Zapdos Lugia's Explosive Birth Movie Pokemon Postcard Post Card 2000 Japanese", False),
+    ("lugia", "2022 VSTAR UNIVERSE JAPANESE EXPLOSIVE BIRTH LUGIA 008/172 GEM MCG 10 RARE HOLO", False),
+    ("lugia", "Pokemon Mewtwo Lugia Stamp Rally JR Sticker 2007 10th anniversary movie", False),
+    ("lugia", "PSA 10 The Pokemon Company Lugia 2000 Movie Promo", False),              # ("10 The" is no "10th")
+    ("mew", "2007 POKEMON JPN 10TH MOVIE COMMEMORATION TREE OF BEGINNING'S MEW-HOLO PSA 10", True),
+    ("mew", "2007 POKEMON TREE/BGNG'S.MEW-HOLO JAPANESE 10th MOVIE COMM. PROMO PSA 9 MINT", True),
+    ("mew", "Mew Of The Beginning Tree Movie 10th Anniversary Premium Seat 10th PSA 6", True),
+    ("mew", "TAG 10 RANK 2!! MEW 2007 JAPANESE 10th MOVIE COMMEMORATION PROMO HOLO", True),
+    ("mew", "Striking Back Mewtwo 10th Movie Commemoration Set Holo (Japanese) PSA 10", False),
+    ("mew", "Rota's Mew 002/020 Holo Movie Commemoration Vs Pack Japanese Pokemon ~ MP", False),
+    ("mew", "2006 POKEMON CENTER 10TH ANNIVERSARY PLAYING CARDS RED DECK MEW PSA 10", False),
+    ("latias", "2007 Pokemon Japanese Alto Mare's Latias 10th Movie Commemoration Holo PSA 10", True),
+    ("latias", "2007 10th Anniversary Japanese Pokemon Latias of the Water City 10th/006 LP", True),
+    ("latias", "2002 POKEMON JAPANESE THEATER LIMITED VS #011 ALTO MARE'S LATIAS-HOLO PSA 10", False),
+    ("latias", "Alto Mare's Latias 011/018 2002 Pokemon Japanese VS Holo", False),
+    ("latias", "Pokemon 2007 Alto Mare's Latias Latios 10th Movie Sequential Japanese PSA 10", False),
+    ("latias", "2007 POKEMON JAPANESE DIAMOND & PEARL DAWN DASH 1ST EDITION #438 LATIAS PSA 9", False),
+    ("latias", "2003 Movie Commemoration VS Pack: Latias Japanese Pokemon Latias ex 012/019 LP", False),
+    ("latios", "LATIOS 2007 POKEMON 10TH MOVIE COMMEMORATION PROMO HOLO PSA 9 Q7498", True),
+    ("latios", "Alto Mare's Latios Promo 10th Movie Set Pokemon Japanese Holo LP-MP", True),
+    ("latios", "PokePark's Latios 045/PCG-P Alto Mare Gondola Cruise Pokemon CGC 8.5 Nm/Mint+", False),
+    ("latios", "2002 POKEMON JAPANESE THEATER LIMITED VS #012 ALTO MARE'S LATIOS-HOLO PSA 9", False),
+    ("jirachi", "Seven Nights Jirachi 10th Movie Commemoration Set Holo (Japanese)", True),
+    ("jirachi", "2007 HOLO #385 SEVEN NIGHTS JIRACHI CGC 10 PRISTINE", True),
+    ("jirachi", "2003 POKEMON JAPANESE MOVIE COMMEMORATION VS PACK FORINA'S JIRACHI-HOLO PSA 10", False),
+    ("celebi", "Timeless Celebi Holo 10th Movie Commemoration Set (Japanese) CGC 10 Gem Mint", True),
+    ("celebi", "2007 10th Anniversary Japanese Pokemon Celebi 0004 LP", True),
+    ("celebi", "2001 POKEMON JAPANESE J PROMO #001 TIMELESS CELEBI PSA 6", False),
+    ("celebi", "Pokemon Celebi Timeless Encounter 2002 Movie Pamphlet Book Japanese Movie 4 Rare", False),
+    ("deoxys", "2007 PSA 10 GEM MT Deoxys 10th Movie Comm Set Japanese Pokemon Promo", True),
+    ("deoxys", "2007 10th Movie Commemoration Promo Visitor's Deoxys Premium Japanese Holofoil", True),
+    ("deoxys", "2004 Pokemon Sky Splitting Visitor: Deoxys Movie Card MP RARE", False),
+    ("deoxys", "Pokemon Space Center 10th Anniversary Stamped Promo EX Deoxys 91/107", False),
+    ("deoxys", "Pokemon Movie Pamphlet Deoxys Visitor Of The Sky Japanese Very Rare 2004", False),
+    ("237", "2018 Pokemon Japanese Lugia Promo GX Starter Deck #237/SM-P Holo PSA 10", True),
+    ("237", "2018 POKEMON JAPANESE SM PROMO GX STARTER DECK CAMPAIGN #237 LUGIA-HOLO PSA 10", True),
+    ("237", "Pokemon PSA 10 Lugia Holo Japanese GX Starter Deck Campaign Sun & Moon Promo", True),
+    ("237", "2020 POKEMON JAPANESE PROMO VMAX BATTLE TRIPLE STARTER SET 151 LUGIA-HOLO PSA 10", False),
+    ("237", "Pokemon Hitmontop No.237 10 of Diamonds Lugia Silver Deck Playing Card", False),
+    ("237", "Pokemon TCG Fan Art Lugia & Ho-Oh GX TAG TEAM 072/SM-P Japanese Promo Holo", False),
+]:
+    _who = [c for c, (start, _) in MOVIE.items() if is_card(start, title)]
+    check(f"{'yes' if want else 'no ':3} {MOVIE[card][0]} | {title[:84]}", _who, [card] if want else [])          # (and no other of the eight)
+check("one filed under the 2007 card without saying so: yes; a 2002 one or a pair misfiled there: no",
+      [is_card(MOVIE["latias"][0], t, MOVIE["latias"][1]) for t in ("Alto Mare's Latias Holo Pokemon Japanese CGC 8.5 Nm/Mint+", "Alto Mare's Latias Holofoil [011/018] PSA10",
+                                                                  "Alto Mare's Latios & Latias CGC 10 Gem Mint Holo Pair")], [True, False, False])
+check("without a catalogue number, 'Alto Mare's Latias' alone could be either", is_card(MOVIE["latias"][0], "Alto Mare's Latias Holo Pokemon Japanese CGC 8.5 Nm/Mint+"), False)
+_swept = {n: (s.get("api_query") or s["query"]).strip("()").split(",") for s in REAL["sweeps"] for n in s["watches"]}
+check("every card is in a group search, and the eight are asked for by name", ([w["name"] for w in REAL["watches"] if w["name"] not in _swept],
+      [c for c, (start, _) in MOVIE.items() if ("lugia" if c == "237" else c) not in _swept[CARD(start)["name"]]]), ([], []))
 check("a $10 sticker filed as the Lugia: no, a real one: yes",
       [is_card("Lugia 9/111", t, "21043375737", p) for t, p in (("Pokemon Lugia credit card cover", 10.0), ("Lugia Holographic 1st Edition", 800.0))], [False, True])
 check("no catalogue number in the settings: the title decides alone", m.catalog_match(L(item(1, LABEL, epid=EP)), {"name": "x", "require": ["a"]}), False)

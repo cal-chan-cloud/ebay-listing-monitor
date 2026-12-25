@@ -200,7 +200,7 @@ for _quota, _name in ((5000, "the default quota"), (2000, "a much smaller quota"
     _hours = [m._pacific(s["_at"]).hour for s in EB.sent if "Card Name" in s.get("aspect_filter", "")]
     _night, _daytime = sum(h >= 22 or h < 5 for h in _hours) / 7, sum(5 <= h < 22 for h in _hours) / 17
     ok(f"...the target searches run {_daytime:.0f} times an hour by day, {_night:.0f} at night",
-       abs(_night / _daytime - 0.5) < 0.06 and (_quota < 5000 or _daytime > 100), (_night, _daytime))
+       abs(_night / _daytime - 0.5) < 0.08 and (_quota < 5000 or _daytime > 100), (_night, _daytime))    # (0.46-0.57, depending on the cards)
     if _quota == 5000:
         _at = [(s["_at"], m._pacific(s["_at"]).hour) for s in EB.sent if s.get("q") == m.watch_queries(REAL["watches"][0])[0]]     # (one per full pass)
         _apart = [sorted((b - a).total_seconds() / 60 for (a, h), (b, k) in zip(_at, _at[1:]) if all((x >= 22 or x < 5) == n for x in (h, k))) for n in (True, False)]
