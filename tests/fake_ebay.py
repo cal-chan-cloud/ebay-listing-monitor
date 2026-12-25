@@ -1,7 +1,8 @@
-"""The fake outside world of the offline API tests (tests/test_api.py, tests/test_api_cards.py): eBay's website
-and API, Discord and a clock. The real fetch, scan and main() code runs against them, driven by the real
+"""The fake outside world of the offline API tests (tests/test_api.py, tests/test_api_cards.py, tests/test_photo.py):
+eBay's website and API, the photo check, Discord and a clock. The real fetch, scan and main() code runs against them, driven by the real
 steps of monitor.yml. No network, no real waiting.
 """
+import base64
 import contextlib
 import functools
 import hashlib
@@ -13,6 +14,8 @@ import re
 import shutil
 import sys
 import tempfile
+import types
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -119,9 +122,12 @@ def I(n):
 def item(n, title, price=100.0, minutes=60 * 24, cur="USD", country="US", opts=("FIXED_PRICE",), slab=None, **kw):
     """One listing as the API returns it, first listed `minutes` ago. `slab`: a graded card, with what its seller
     entered: ("PSA", "10", "certificate number"), or () for nothing. Keys starting with _ are the fake's own
-    (_name: the card name in its item details; _condition: an ungraded card's condition there)."""
+    (_name: the card name in its item details; _condition: an ungraded card's condition there; _looks: what its photo
+    shows)."""
     if slab is not None:
         kw = {"condition": "Graded", "conditionId": "2750", "_slab": slab, **kw}
+    if kw.get("_looks"):                       # a photo of its own
+        kw.setdefault("image", {"imageUrl": f"https://i.ebayimg.com/images/g/{n}/s-l225.jpg"})
     n, at = I(n), Clock.ago(minutes=minutes).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     return {"itemId": f"v1|{n}|0", "legacyItemId": n, "title": title,
             "price": {"value": f"{price:.2f}", "currency": cur}, "buyingOptions": list(opts),
@@ -184,7 +190,9 @@ class Ebay:
         return Resp(200, text="<html>" + "x" * 70000 + cards + "</html>")
 
     # -- the API -----------------------------------------------------------------------------
-    def post(self, url, auth=None, data=None, timeout=None):
+    def post(self, url, auth=None, data=None, timeout=None, params=None, headers=None, json=None):
+        if url == m.API_PICTURE_URL:           # a search by picture: here one that says what it shows (see Photos)
+            return self.get(url, params, headers, timeout, picture=base64.b64decode(json["image"]).decode())
         assert url == "https://api.ebay.com/identity/v1/oauth2/token", url
         assert auth == ("app-id", SECRET) and data["grant_type"] == "client_credentials", (auth, data)
         self.tokens += 1
@@ -193,7 +201,7 @@ class Ebay:
             return Resp(self.token_code, {"error": "invalid_client", "error_description": "client authentication failed"})
         return Resp(200, {"access_token": f"token-{self.tokens}", "expires_in": 7200})
 
-    def get(self, url, params=None, headers=None, timeout=None):
+    def get(self, url, params=None, headers=None, timeout=None, picture=None):
         assert headers["Authorization"].startswith("Bearer token-"), headers
         assert headers["X-EBAY-C-MARKETPLACE-ID"] == "EBAY_US", headers
         reset = m._api_next_reset()
@@ -209,10 +217,10 @@ class Ebay:
                 {"name": "buy.browse", "rates": [rate]}, {"name": "buy.browse.item.bulk", "rates": [bulk]}]}]})
         if url.startswith(ITEM_URL):
             return self.get_item(unquote(url[len(ITEM_URL):]))
-        assert url == "https://api.ebay.com/buy/browse/v1/item_summary/search", url
+        assert url == "https://api.ebay.com/buy/browse/v1/item_summary/search" + ("_by_image" if picture else ""), url
         self.on_search()
         self.searches += 1
-        self.sent.append(dict(params, _token=headers["Authorization"], _at=Clock.now()))
+        self.sent.append(dict(params, _token=headers["Authorization"], _at=Clock.now(), **({"_picture": picture} if picture else {})))
         Clock.t += 0.6
         code = self.search_code(self.searches) if callable(self.search_code) else self.search_code
         if code == 200 and self.used >= self.quota:
@@ -225,9 +233,11 @@ class Ebay:
                                            .get(code, "Something failed.")}]})
         self.used += 1
         names = re.search(r",Card Name:\{([^}]*)\}", params.get("aspect_filter", ""))
-        assert ("q" in params) != ("epid" in params) or (names and "epid" not in params), params
+        assert ("q" in params) != ("epid" in params) or ((names or params["category_ids"] == "183454") and "epid" not in params), params
         assert len(params.get("q", "")) <= 100, params
         found = [it for it in self.stock if it.get("epid") == params["epid"]] if "epid" in params else self.find(params.get("q", ""))
+        if picture:
+            found = [it for it in found if it.get("_looks") == picture]
         if names:
             found = [it for it in found if it.get("_name") in names.group(1).split("|")]
         cond = re.search(r"conditionIds:\{([\d|]+)\}", params["filter"])
@@ -242,6 +252,9 @@ class Ebay:
         if "buyingOptions:{FIXED_PRICE}" in params["filter"]:
             found = [it for it in found if "FIXED_PRICE" in it["buyingOptions"]]
         pr = re.search(r"price:\[([\d.]*)\.\.([\d.]+)\]", params["filter"])
+        low = re.search(r"price:\[(\d+\.\d\d)\]", params["filter"])         # ("from $100")
+        if low:
+            found = [it for it in found if float(it["price"]["value"]) >= float(low.group(1))]
         if pr:
             found = [it for it in found if float(pr.group(1) or 0) <= float(it["price"]["value"]) <= float(pr.group(2))]
         # As eBay's own servers do it: newest first goes by an item's FIRST listing, the date filter by the current one.
@@ -249,7 +262,7 @@ class Ebay:
         if since:
             found = [it for it in found if it["itemCreationDate"][:19] >= since.group(1)]
         assert ("itemStartDate" in params["filter"]) == bool(since), params["filter"]
-        found.sort(**({"key": lambda it: float(it["price"]["value"])} if params["sort"] == "price"
+        found.sort(**({"key": lambda it: float(it["price"]["value"])} if params.get("sort") == "price"
                       else {"key": lambda it: it["itemOriginDate"], "reverse": True}))
         page = found[int(params.get("offset") or 0):][:int(params["limit"])]
         page = [{k: v for k, v in it.items() if not k.startswith("_")} for it in page]
@@ -277,6 +290,63 @@ class Ebay:
 EB = Ebay()
 
 
+class Photos:
+    """The photo check (photo_check.py) without its packages or any picture. `off`: why it can't work ("" = it can). A
+    listing's photo shows what its "_looks" says: a card's photo "art", or anything else; `answer`: more about it."""
+    off, reachable, answer, asked, looked, closed = "not in this test", True, {}, [], [], 0
+
+    @classmethod
+    def reset(cls, off=""):
+        cls.off, cls.reachable, cls.answer, cls.asked, cls.looked, cls.closed = off, True, {}, [], [], 0
+
+    @classmethod
+    def see(cls, url, cards):
+        if not cls.reachable:
+            return {"error": "photo not loaded"}
+        shows = next((it.get("_looks") for it in EB.stock if it["image"]["imageUrl"].split("/s-l")[0] == url.split("/s-l")[0]), None)
+        name = next((n for n, c in cards.items() if c["art"] == shows), None)
+        if name is None:
+            return {"watch": None, "sure": False, "other": True, "why": "other artwork"}
+        return {"watch": name, "sure": True, "other": False, "why": "number on the card", "grade": None, "points": 99, "cells": 20,
+                **cls.answer.get(shows, {})}
+
+
+class FakePhotoCheck:
+    def __init__(self):
+        self.done = []
+
+    def ask(self, item, url, cards, graded=None):
+        Photos.asked.append(item)
+        self.done.append((item, Photos.see(url, cards)))
+
+    def answers(self):
+        out, self.done = self.done, []
+        return out
+
+    def ready(self):
+        return bool(self.done)
+
+    def wait(self, seconds):
+        _sleep(min(seconds, 1.0) if self.done else seconds)
+
+    def now(self, url, cards, graded=None, seconds=6.0):
+        Photos.looked.append(url)
+        Clock.t += 2
+        return Photos.see(url, cards)
+
+    def picture(self, url):
+        return next((it["_looks"].encode() for it in EB.stock if it["image"]["imageUrl"].split("/s-l")[0] == url.split("/s-l")[0]), None)
+
+    def speed(self):
+        return "median 1.0 s"
+
+    def close(self):
+        Photos.closed += 1
+
+
+sys.modules["photo_check"] = types.SimpleNamespace(why_off=lambda: Photos.off, PhotoCheck=FakePhotoCheck)
+
+
 class WebSession:
     get = staticmethod(lambda *a, **k: EB.web_get(*a, **k))
 
@@ -291,7 +361,8 @@ def _simple(url, title, text, color, mention=None, silent=False):
 
 def _card(url, name, lst, grade, event="new", mention=None, **kw):
     CARDS.append({"watch": name, "id": lst["item_id"], "event": event, "mention": mention, "price": lst["price_low"],
-                  "grade": grade, "notes": "\n".join(lst.get("_notes") or ()), "unsure": bool(lst.get("_unsure")), "gone": bool(lst.get("_gone"))})
+                  "grade": grade, "notes": "\n".join(lst.get("_notes") or ()), "unsure": bool(lst.get("_unsure")), "gone": bool(lst.get("_gone")),
+                  "at": Clock.now()})
 
 
 _REAL_SIMPLE = m.send_simple_discord

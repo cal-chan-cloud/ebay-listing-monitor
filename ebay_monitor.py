@@ -15,6 +15,7 @@ Usage:
 """
 
 import argparse
+import base64
 import functools
 import html
 import json
@@ -26,6 +27,7 @@ import sys
 import threading
 import time
 import unicodedata
+import zipfile
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -999,8 +1001,8 @@ def _query_tokens(query):
     Non-ASCII (CJK) words are skipped — eBay US often ignores them, so their absence
     from titles proves nothing — as are stop-words, bare years and <3-char fragments.
     eBay OR groups "(a,b,c)" count each alternative (a title needs any one token).
-    A search by catalogue number or item details has none: its results needn't share any word."""
-    if is_epid_query(query) or (query or "").startswith(_DETAILS_LABEL):
+    A search by catalogue number, item details or photo has none: its results needn't share any word."""
+    if is_epid_query(query) or (query or "").startswith((_DETAILS_LABEL, "photo:", "alike:")):
         return []
     out = []
     for raw in re.split(r"[\s(),]+", (query or "").lower()):
@@ -1214,6 +1216,7 @@ def restore_block(conn, probe_now=False):
 API_ROOT = "https://api.ebay.com"
 API_TOKEN_URL = API_ROOT + "/identity/v1/oauth2/token"
 API_SEARCH_URL = API_ROOT + "/buy/browse/v1/item_summary/search"
+API_PICTURE_URL = API_SEARCH_URL + "_by_image"       # what looks like a given picture, most alike first
 API_ITEM_URL = API_ROOT + "/buy/browse/v1/item/"
 API_LIMITS_URL = API_ROOT + "/developer/analytics/v1_beta/rate_limit/"
 API_SCOPE = "https://api.ebay.com/oauth/api_scope"
@@ -1227,18 +1230,19 @@ API_LAG = 600              # ...of which this much covers eBay's delay: a new li
 API_DETAILS_RESERVE = 100  # calls kept for searches: no item details are looked up below this many
 API_DETAILS_PAUSE = 600    # seconds without item details after 5 lookups in a row got no answer
 API_MAX_PACE = 50.0
-API_COVERED_BAND = 3600    # seconds between a card's own price searches while a target search covers its target
+API_COVERED_BAND = 5400    # seconds between a card's own price searches while a target search covers its target
 API_COVER_MIN = 5          # a full pass checks the target searches on cards with this many listings in their window
 API_TARGET_HOLD = 900      # seconds before a listing is looked up again whose own price wasn't under the target after all
 API_TARGET_FAILS = 5       # a target search refused this many times in a row, while eBay answers others, isn't relied on
 # Settings for API mode; config "api" overrides them. In the quiet hours (US Pacific) every interval is
 # quiet_slowdown times longer: 9% of the matching listings went up in those 7 hours (1,995 timed, Oct 19 - Nov 9),
 # so a call is worth more in the other 17. A day's use, counted in 20.5 full-speed hours: 2 target searches x 60 an
-# hour + 3 sweeps x 20 + ~82 calls x ~9.5 full passes in all + ~160 own price searches = ~4,650 calls, plus a few
-# dozen item details.
-API_DEFAULTS = {"poll_interval_seconds": 7500, "priority_interval_seconds": 0, "target_interval_seconds": 60,
+# hour + 3 sweeps x 20 + ~82 calls x ~8 full passes in all + ~80 own price searches + 123 looks at everything new and
+# ~40 picture searches (photo_tasks) = ~4,600 calls, plus a few dozen item details.
+API_DEFAULTS = {"poll_interval_seconds": 9000, "priority_interval_seconds": 0, "target_interval_seconds": 60,
                 "sweep_interval_seconds": 180, "sweep_priority_interval_seconds": 180,
-                "price_band_interval_seconds": 600, "quiet_from_hour": 22, "quiet_to_hour": 5, "quiet_slowdown": 2,
+                "price_band_interval_seconds": 600, "photo_interval_seconds": 600, "photo_min_price": 100,
+                "alike_interval_seconds": 1800, "quiet_from_hour": 22, "quiet_to_hour": 5, "quiet_slowdown": 2,
                 "min_request_interval_seconds": 0.5, "scan_workers": 1, "daily_calls": 5000}
 # used / limit / reset: today's quota. pace (>= 1): how far the intervals are stretched to make it
 # last. last_full: when a full pass last finished (kept across segments: each costs ~90 calls).
@@ -1320,13 +1324,17 @@ def _api_token():
     return API["token"]
 
 
-def _api_get(url, params, timeout=25):
-    """One authorised GET. A token eBay stopped accepting is replaced once."""
+def _api_get(url, params, timeout=25, picture=None):
+    """One authorised GET, or a POST with a picture (bytes) to search by. A token eBay stopped accepting is replaced once."""
     for attempt in (1, 2):
-        r = _api_session().get(url, params=params, timeout=timeout, headers={
-            "Authorization": f"Bearer {_api_token()}", "Accept": "application/json",
-            "X-EBAY-C-MARKETPLACE-ID": "EBAY_US",
-            "X-EBAY-C-ENDUSERCTX": "contextualLocation=country%3DUS"})   # prices/shipping for a US buyer
+        headers = {"Authorization": f"Bearer {_api_token()}", "Accept": "application/json",
+                   "X-EBAY-C-MARKETPLACE-ID": "EBAY_US",
+                   "X-EBAY-C-ENDUSERCTX": "contextualLocation=country%3DUS"}   # prices/shipping for a US buyer
+        if picture is None:
+            r = _api_session().get(url, params=params, timeout=timeout, headers=headers)
+        else:
+            r = _api_session().post(url, params=params, timeout=timeout, headers=headers,
+                                    json={"image": base64.b64encode(picture).decode()})
         if r.status_code != 401 or attempt == 2:
             return r
         API["token"] = None
@@ -1501,7 +1509,9 @@ def api_search_params(query, worldwide=False, params=None):
     if p.get("_since"):
         filters.append(f"itemStartDate:[{p['_since']}]")
     epid = _EPID_QUERY.fullmatch((query or "").strip())
-    if p.get("_names"):
+    if p.get("_any"):                          # every single card there is, whatever its title (see photo_tasks)
+        want, only = {"category_ids": _CARD_SINGLES}, p.get("_grade") or ""
+    elif p.get("_names"):
         want, only = ({"q": p["_words"][:API_QUERY_CHARS]} if p.get("_words") else {}), p["_grade"]
     else:
         want = {"epid": epid.group(1)} if epid else {"q": query[:API_QUERY_CHARS]}
@@ -1513,8 +1523,10 @@ def api_search_params(query, worldwide=False, params=None):
         want.update(category_ids=_CARD_SINGLES, aspect_filter=f"categoryId:{_CARD_SINGLES}," + (
             f"Professional Grader:{{{grader}}},Grade:{{{only[3:]}}}" if grader else f"Grade:{{{only[6:]}}}")
             + (f",Card Name:{{{p['_names']}}}" if p.get("_names") else ""))
-    return {**want, "limit": str(API_PAGE), "filter": ",".join(filters),
-            "sort": "price" if p.get("_sop") == "15" else "newlyListed"}
+    want.update(limit=str(p.get("_limit") or API_PAGE), filter=",".join(filters))
+    if not p.get("_picture"):                  # (a picture search: the most similar first)
+        want["sort"] = "price" if p.get("_sop") == "15" else "newlyListed"
+    return want
 
 
 # What merchandise with a card's name on it is filed under. A listing that is also in a category for cards stays, and so
@@ -1602,9 +1614,9 @@ def _api_listings(domain, query, sold=False, worldwide=False, params=None, max_a
     if sold:
         raise EbayBlocked("eBay's public API has no sold prices (sold lookup skipped)")
     want = api_search_params(query, worldwide=worldwide, params=params)
-    data = _api_answer(query, want, max_attempts)
+    data = _api_answer(query, want, max_attempts, picture=(params or {}).get("_picture"))
     rows, total = list(data.get("itemSummaries") or ()), int(data.get("total") or 0)
-    if ("epid" in want and want["sort"] != "price") or (params or {}).get("_names"):
+    if ("epid" in want and want.get("sort") != "price") or (params or {}).get("_names"):
         pages = 1
         while pages < API_PAGES and total > pages * API_PAGE:
             rows += _api_answer(query, {**want, "offset": str(pages * API_PAGE)}, max_attempts).get("itemSummaries") or ()
@@ -1620,7 +1632,7 @@ def _api_listings(domain, query, sold=False, worldwide=False, params=None, max_a
     return out
 
 
-def _api_answer(query, want, max_attempts):
+def _api_answer(query, want, max_attempts, picture=None):
     """One search call's answer (JSON), with its retries, its share of the quota and the block breaker."""
     _block_gate()
     _fstat("searches")
@@ -1628,7 +1640,7 @@ def _api_answer(query, want, max_attempts):
         _throttle_request()
         try:
             _api_spend()
-            r = _api_get(API_SEARCH_URL, want)
+            r = _api_get(API_SEARCH_URL if picture is None else API_PICTURE_URL, want, picture=picture)
             if r.status_code == 200:
                 data = r.json()
                 break
@@ -2308,6 +2320,9 @@ def db_connect():
     )
     # Grades read from eBay's item details, for slabs whose title gives none (see listing_grade).
     conn.execute("CREATE TABLE IF NOT EXISTS details (item_id TEXT PRIMARY KEY, grade TEXT, name TEXT, ts TEXT)")
+    # Listings recognised by their photo, their title doesn't name the card (sure: its number was read in the photo).
+    conn.execute("CREATE TABLE IF NOT EXISTS photos (item_id TEXT, watch TEXT, grade TEXT, sure INTEGER, why TEXT, ts TEXT, "
+                 "PRIMARY KEY (item_id, watch))")
     conn.commit()
     return conn
 
@@ -2387,6 +2402,7 @@ def prune_seen(conn, days, keep_watches=()):
     conn.execute("DELETE FROM pings WHERE ts < ?", ((now - timedelta(days=6 * days)).isoformat(),))
     # read again after a while, in case the seller corrected them
     conn.execute("DELETE FROM details WHERE ts < ?", ((now - timedelta(days=2 * days)).isoformat(),))
+    conn.execute("DELETE FROM photos WHERE ts < ?", ((now - timedelta(days=6 * days)).isoformat(),))
     conn.execute(f"INSERT OR REPLACE INTO gone ({_SEEN_COLS}) SELECT {_SEEN_COLS} FROM seen "
                  f"WHERE {cond}", args)
     cur = conn.execute(f"DELETE FROM seen WHERE {cond}", args)
@@ -2545,19 +2561,20 @@ def _just_listed(listing, now=None):
     return -300 <= age <= JUST_LISTED_MINUTES * 60
 
 
-def details_notes(found, grade, named=True, number=None):
+def details_notes(found, grade, named=True, number=None, says="The title says"):
     """Lines for a price-target ping from eBay's item details `found` (see api_details; None = not read)
-    -> (lines, doubtful). `named`: the title itself gives the grade; `number`: the card's own, "218"."""
+    -> (lines, doubtful). `named`: the title itself gives the grade (or the label in the photo: `says`); `number`:
+    the card's own, "218"."""
     if not found:
         return [], not named
     label, lines, doubt = GRADE_LABELS.get(grade, grade), [], not named
     if found["gone"]:
         lines.append("⚠️ **Probably gone already**: eBay shows none left")
     elif named and found["grade"] is None:
-        lines.append(f"⚠️ **The title says {label}, but eBay has it as an ungraded card**: check the photo")
+        lines.append(f"⚠️ **{says} {label}, but eBay has it as an ungraded card**: check the photo")
         doubt = True
     elif named and found["grade"] != grade:
-        lines.append(f"⚠️ **The title says {label}, eBay's item details say {found['name']}**: check the photo")
+        lines.append(f"⚠️ **{says} {label}, eBay's item details say {found['name']}**: check the photo")
         doubt = True
     theirs = re.findall(r"(?<!\d)\d{1,3}(?!\d)", found.get("number") or "")          # ("218/203", "SM191"; not "2021")
     if theirs and str(number or "").isdigit() and int(number) not in map(int, theirs):
@@ -2856,6 +2873,17 @@ TARGET_SEEN = {}
 TARGET_FAILS = Counter()
 # API mode, per listing: until when (time.monotonic()) it isn't @mentioned, because its own price is above the target.
 TARGET_HOLD = {}
+# The photo check (see photo_start). "check": the photo_check.PhotoCheck at work, None = off. "asked": listing -> when its
+# photo was looked at, "open": those being looked at now -> (listing, the task that found it), "failed": listing -> how
+# often its photo couldn't be loaded, "misses": photos in a row that couldn't. "samples": price-target card -> address
+# of a photo known to show it, "tried": listings asked for as a sample. "pinged": card -> when, for PHOTO_NEW_CAP.
+# "last": when the photo search last ran (UTC; kept in the database), "from": listings up since before then are done.
+PHOTO = {"check": None, "asked": {}, "open": {}, "failed": Counter(), "misses": 0, "samples": {}, "tried": set(),
+         "pinged": {}, "last": None, "from": None, "stats": Counter()}
+PHOTO_ASK_FROM = 40          # dollars: cheaper listings that only a group search turned up aren't looked at
+PHOTO_MISSES = 30            # this many photos in a row not loaded: eBay's pictures can't be reached from here
+PHOTO_NEW_CAP = 6            # new listings an hour that a card may announce by photo alone; the rest are recorded silently
+PHOTO_WAIT = 6.0             # seconds a price-target ping waits for a look at the photo
 # CI hard stop for a pass (time.monotonic()), set by main's loop: past it a pass starts no further
 # watch or task. The loop only starts a full pass that the previous pass's duration says fits, so
 # a pass slower than that one (a 403 storm, a slower pace) could otherwise overrun the workflow
@@ -2932,7 +2960,129 @@ def scan_tasks(cfg):
                               "every": every_b, "rank": 1, "query": q, "watches": [name], "params": params,
                               "api_queries": [q] + [f"epid:{e}{only}" for e in cat.get("epids") or ()], "rule": rule,
                               "covered": (name, rule_token(rule)) in covered})
-    return sorted(tasks, key=lambda t: t["rank"])
+    return sorted(tasks + photo_tasks(cfg, wmap), key=lambda t: t["rank"])
+
+
+def photo_cards(watches):
+    """{watch name: what the photo check needs to know of its card} (config "photo": {"art": key(s) in photo_refs.npz,
+    "number": as printed on the card, "language": if it isn't the watch's own, "strict": the number must be readable})."""
+    out = {}
+    for w in watches or ():
+        p = w.get("photo") if isinstance(w, dict) else None
+        if isinstance(p, dict) and p.get("art") and p.get("number"):
+            lang = p.get("language") or w.get("language") or "english"
+            out[w.get("name")] = {**p, "language": "english" if lang == "any" else lang}
+    return out
+
+
+def photo_start(cfg, conn=None):
+    """Switch the photo check on for this process, if it can work: it needs eBay's API (whose listings carry a full-size
+    photo), a card with "photo" settings and the packages in requirements-photo.txt."""
+    now = datetime.now(timezone.utc)
+    last = _parse_utc((meta_get(conn, "photo_last") if conn else None) or "")
+    PHOTO.update(check=None, asked={}, open={}, failed=Counter(), misses=0, samples={}, tried=set(), pinged={}, last=last,
+                 stats=Counter())
+    PHOTO["from"] = max(now - timedelta(hours=STALE_LISTING_HOURS), last - timedelta(seconds=API_LAG) if last else now - timedelta(
+        hours=STALE_LISTING_HOURS))
+    if not api_enabled() or not photo_cards(cfg.get("watches")) or not cfg.get("photo_interval_seconds"):
+        return
+    try:
+        import photo_check
+        why = photo_check.why_off()
+        if not why:
+            PHOTO["check"] = photo_check.PhotoCheck()
+    except Exception as e:                     # whatever is wrong with it, the searches go on
+        why = f"{type(e).__name__}: {e}"
+    print(f"photo check: off ({why[:200]}); listings are recognised by their titles only" if why else
+          f"photo check: on, {len(photo_cards(cfg['watches']))} cards")
+
+
+# On a listing whose photo shows the card's artwork: signs that it isn't the card itself. (Lots, sealed boxes and
+# jumbo cards: see is_bulk_or_sealed.)
+_PHOTO_NOT = re.compile(r"\b(metal|gold\s?(?:foil|plated|metal)|custom\w*|stickers?|posters?|canvas|art\s?prints?|reprints?|"
+                        r"cho(?:ose|ice)|pick\s?(?:your|a)|you\s?pick|coins?|magnets?|sleeves?|digital|online code|code card|"
+                        r"fan[\s-]?(?:art|made)|blankets?|keychains?|mini)\b",
+                        re.IGNORECASE)
+
+
+def _title_has_number(title, number):
+    """Does a title give this card number, in any of the usual spellings ("3/17", "003/017", "H4", "H04/H32")?"""
+    def loose(part):
+        letters, digits = re.fullmatch(r"(\D*)(\d*).*", part.strip()).groups()
+        return re.escape(letters) + (rf"0*{int(digits)}(?!\d)" if digits else "")
+    parts = [loose(p) for p in re.sub(r"^No\.?\s*", "", number).split("/")]
+    if number[:1].isalpha():                   # "H22" says it all, "3" doesn't
+        parts = parts[:1]
+    return bool(re.search(r"(?<![A-Za-z0-9])" + r"\s*/\s*".join(parts), title, re.IGNORECASE))
+
+
+def photo_candidates(listing, watches):
+    """{watch: settings} of the cards that a listing no title rule recognised may still be, by its photo. A title that
+    rules a card out does so here too, unless it only gives another number: sellers mistype those. (Settings: "not" =
+    words that rule it out here only; "named" is added when the title gives the card's own number.)"""
+    title, price = listing["title"], listing.get("price_low")
+    if (not listing.get("image") or price is None or is_auction(listing) or is_price_range(listing.get("price_str"))
+            or is_lot(title) or is_bulk_or_sealed(title) or _PHOTO_NOT.search(title)):
+        return {}
+    out, cards = {}, photo_cards(watches)
+    for w in watches:
+        name = w.get("name")
+        words = [x for x in w.get("exclude") or () if not re.search(r"\d", str(x))]
+        if (name in cards and price_ok(price, w) and passes_language(title, w.get("language", "english"))
+                and matches_filters(title, [], words)
+                and not any(re.search(rf"\b{re.escape(str(x))}\b", title, re.IGNORECASE) for x in cards[name].get("not") or ())):
+            out[name] = {**cards[name], "named": _title_has_number(title, cards[name]["number"])}
+    return out
+
+
+def title_settles(listing, watch):
+    """Does the title (or eBay's catalogue number) say that a listing is this watch's card, so that its photo has nothing
+    to add? Not at a price that only the dear printing may have: there the photo tells which one it is (price_floor)."""
+    title, price = listing["title"], listing.get("price_low")
+    if names_other_card(title, watch) or not (
+            matches_filters(title, watch.get("require", []), watch.get("exclude", []), watch.get("match_any")) or catalog_match(listing, watch)):
+        return False
+    return price_ok(price, watch, listing) or not price_ok(price, watch)
+
+
+def photo_tasks(cfg, wmap):
+    """The searches that only the photo check makes worthwhile.
+
+    * photo: everything new among eBay's single trading cards from photo_min_price up, whatever the title says: some 380
+      listings an hour (2026-12-24), so one search every photo_interval_seconds sees them all.
+    * alike: eBay's own picture search, with the photo of a real copy: slabs of a price target's grade between its price
+      floor and the target that look like it. The other searches only see a listing without the card's name while it
+      is new; this one also finds it when its price is cut. One card per run, in turn."""
+    cards = photo_cards(cfg.get("watches"))
+    if not PHOTO["check"] or not cards:
+        return []
+    out, low = [], float(cfg.get("photo_min_price") or 0)
+    every, every_a = (float(cfg.get(k) or 0) for k in ("photo_interval_seconds", "alike_interval_seconds"))
+    if every > 0:
+        out.append({"key": "photo", "kind": "photo", "every": every, "rank": 1, "watches": list(cards),
+                    "query": f"photo: everything new from {_fmt_price(low)}", "params": {"LH_BIN": "1", "_udlo": f"{low:.2f}", "_any": True}})
+    rules = [(n, r) for n in cards for r in parse_price_alerts(wmap[n]) if r["grade"] in _DETAILS_GRADES]
+    if every_a > 0 and rules:
+        out.append({"key": "alike", "kind": "alike", "every": every_a, "rank": 3, "rules": rules, "query": "alike:",
+                    "watches": sorted({n for n, _ in rules}), "params": {"LH_BIN": "1", "_any": True, "_limit": 60}})
+    return out
+
+
+def photo_notes(ans, grade):
+    """What the photo of a listing that its title already identifies says -> (line for the ping or None, doubtful)."""
+    if not ans or ans.get("error"):
+        return None, False
+    if not ans["watch"]:
+        if not ans["other"]:
+            return None, False                 # the artwork is there, but the text can't be read
+        if ans["why"] == "other artwork":
+            return "⚠️ **The card isn't recognised in the photo**: have a look at it", True
+        return f"⚠️ **The photo seems to show another card or print** ({ans['why']}): check it", True
+    if ans["grade"] and ans["grade"] != grade:
+        return f"⚠️ **The label in the photo reads {GRADE_LABELS.get(ans['grade'], ans['grade'])}**: check it", True
+    if ans["sure"]:
+        return "📷 The photo shows this card" + (f", {GRADE_LABELS.get(grade, grade)} on the label" if ans["grade"] else ""), False
+    return None, False
 
 
 def rule_token(rule):
@@ -2984,7 +3134,9 @@ def target_task(search, wmap, every):
 def task_token(t, name):
     """What a watch's first run of a fast search is remembered under (meta qdone): a group search by its words, a
     price search by its rule (a new or raised target's first look must not ping everything that is up already)."""
-    return t["query"] if t["kind"] == "sweep" else t["key"] if t["kind"] == "band" else "target:" + ",".join(t["rules"][name])
+    if t["kind"] == "target":
+        return "target:" + ",".join(t["rules"][name])
+    return t["query"] if t["kind"] == "sweep" else t["key"]
 
 
 def task_every(t):
@@ -3352,6 +3504,8 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             (name,)).fetchall()
         seen_prices = {r[0]: (r[1], r[2], r[3]) for r in _rows}
         pa_flags = {r[0]: (r[4] or 0) for r in _rows}
+        by_photo_before = {r[0]: {"watch": name, "grade": r[1], "sure": bool(r[2]), "why": r[3]} for r in conn.execute(
+            "SELECT item_id, grade, sure, why FROM photos WHERE watch=?", (name,))}
         price_alerts = parse_price_alerts(watch)
         # Price targets added/changed since this watch's last scan: re-baseline its
         # already-seen flags from the STORED prices, so an edit can't @mention every
@@ -3435,6 +3589,15 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             rule = price_alert_hit(price_alerts, grade, price)
             return None if (rule and unsure and price < 0.4 * rule["below"]) else rule
 
+        def _photo_line(lst, grade):
+            """What the photo of a listing about to be pinged shows (photo_notes); one recognised by it was looked at."""
+            card = photo_cards([watch])
+            if not PHOTO["check"] or not card or not lst.get("image") or lst.get("_photo"):
+                return None, False
+            ans = PHOTO["check"].now(lst["image"], card, lst.get("slab"), PHOTO_WAIT)
+            PHOTO["stats"]["before a ping" + (f": {ans['error']}" if ans.get("error") else "")] += 1
+            return photo_notes(ans, grade)
+
         def _check_target(lst, rule, grade, grade_from):
             """Right before a price-target ping: compare it with eBay's item details (one call), take over the price
             they give and add the certificate number or a warning. False (no ping, and nothing recorded): that price
@@ -3459,7 +3622,10 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                 lst["price_low"], lst["price_str"] = own, _fmt_price(own)
             cat = watch.get("catalog")
             number = cat.get("number") if isinstance(cat, dict) else None
-            lines, doubt = details_notes(found, grade, grade_from == "title", number) if api_enabled() else ([], False)
+            lines, doubt = details_notes(found, grade, grade_from in ("title", "photo"), number, "The title says" if grade_from == "title"
+                                         else "The label in the photo says") if api_enabled() else ([], False)
+            line, odd = _photo_line(lst, grade)
+            lines, doubt = lines + ([line] if line else []), doubt or odd
             lst["_notes"], lst["_unsure"] = lst.get("_notes", []) + lines, lst.get("_unsure") or doubt
             lst["_gone"] = bool(found and found["gone"])
             return True
@@ -3654,18 +3820,26 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             if not all_regions and not passes_region(lst.get("location"), regions, allow_unknown_region):
                 gate_rej["region:" + (canon_region(lst.get("location")) or "unknown")] += 1
                 continue
-            by_number = False
-            if names_other_card(lst["title"], watch):
-                gate_rej["another card's number"] += 1
-                continue
-            if not matches_filters(lst["title"], require, exclude, match_any):
-                by_number = catalog_match(lst, watch)
+            by_number, photo = False, None
+            seen_in_photo = (lst["_photo"] if (lst.get("_photo") or {}).get("watch") == name else by_photo_before.get(lst["item_id"]))
+            other = names_other_card(lst["title"], watch)
+            named = not other and matches_filters(lst["title"], require, exclude, match_any)
+            if not named:
+                by_number = not other and catalog_match(lst, watch)
                 if not by_number:
-                    gate_rej["title filters"] += 1
-                    continue
+                    photo = seen_in_photo
+                    if not photo or name not in photo_candidates(lst, [watch]):
+                        gate_rej["another card's number" if other else "title filters"] += 1
+                        continue
+            elif seen_in_photo and price_ok(lst["price_low"], watch) and not price_ok(lst["price_low"], watch, lst):
+                photo = seen_in_photo                 # it shows the dear printing, whatever the title leaves open (price_floor)
+            fits = price_ok(lst["price_low"], watch, None if photo else lst)
+            # Its photo has nothing to add (see _ask_photo), unless the price is that of the dear printing only.
+            lst["_known"] = lst.get("_known") or fits or not price_ok(lst["price_low"], watch)
             # A slab whose title gives no grade: item details are only read for one that passes the other gates.
-            ask = passes_language(lst["title"], lang_pref) and price_ok(lst["price_low"], watch, lst)
-            grade, grade_from = listing_grade(lst, conn, ask=ask, save=not dry_run)
+            ask = passes_language(lst["title"], lang_pref) and fits
+            grade, grade_from = ((photo["grade"], "photo") if photo and photo.get("grade")
+                                 else listing_grade(lst, conn, ask=ask, save=not dry_run))
             if grade is None:
                 if ask:
                     gate_rej["grade not known yet"] += 1
@@ -3681,23 +3855,27 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             if not passes_language(lst["title"], lang_pref):
                 gate_rej["language"] += 1
                 continue
-            if not price_ok(lst["price_low"], watch, lst):
+            if not fits:
                 # A listing already stored at an in-window price is a known-good copy of
                 # the card: let a markdown to >= half the floor through as a price drop.
-                lo = price_floor(watch, lst)
+                lo = price_floor(watch, None if photo else lst)
                 prev = seen_prices.get(lst["item_id"], (None,))[0]
                 p = lst["price_low"]
                 if not (lo is not None and prev is not None and prev >= lo
                         and p is not None and 0.5 * lo <= p < lo):
                     gate_rej["price window"] += 1
                     continue
-            if task is not None and task["kind"] == "band" and grade != (task["rule"].get("grade") or grade):
+            if task is not None and task["kind"] in ("band", "alike") and grade != (task["rule"].get("grade") or grade):
                 gate_rej["grade"] += 1
                 continue          # its title gives no grade, and its details another one than the target's
             lst["_notes"] = (["📇 The title doesn't give the card's number: matched by eBay's catalogue number"]
                              if by_number else []) + (["🔎 The title doesn't give the grade: this is what eBay's "
                                                        "item details say"] if grade_from == "details" else [])
-            lst["_unsure"] = by_number or grade_from == "details"
+            lst["_unsure"] = by_number or grade_from == "details" or bool(photo and not photo["sure"])
+            if photo:
+                lst["_notes"].insert(0, "📷 The title doesn't " + ("say which printing this is" if named else "name this card")
+                                     + ": recognised by its photo" + (
+                    f" ({photo['why']})" if photo["sure"] else ". **The small print isn't readable there: check it**"))
             matched += 1
             if cover and grade == cover["grade"] and cover["low"] <= (lst["price_low"] or 0) <= cover["high"]:
                 in_cover.add(lst["item_id"])
@@ -3815,7 +3993,7 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                     pa_flags[item_id] = new_pa
                 # A price band sees the cheapest listings in no particular order: it may only
                 # raise the price-target alert above (drops / below-asking are the watch's own).
-                if task is not None and task["kind"] == "band":
+                if task is not None and task["kind"] in ("band", "alike"):
                     continue
                 # First sighting through a query this watch has never run (a rotated-in tail
                 # query, a reordered/new phrasing): the price moved while the listing was out
@@ -3915,7 +4093,8 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                 continue
             # A target search looks at the whole price window every minute: a never-seen listing in it that is neither
             # under the target nor new is left to the watch's own searches (which ping it as an older listing).
-            if task is not None and task["kind"] == "target" and not pa_rule and not seeding and not _just_listed(lst):
+            if (task is not None and task["kind"] in ("target", "alike") and not pa_rule and not seeding
+                    and not _just_listed(lst)):
                 seen_prices.pop(item_id, None)
                 continue
             backlog = ((cgc_bl and grade == "cgc10") or filters_changed
@@ -3927,7 +4106,7 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             # A sweep's 240 newest results reach back hours to weeks: a never-seen listing eBay
             # says went live over STALE_LISTING_HOURS ago slid in at the bottom (another one
             # ended); it isn't new. Seed it silently, unless it is under a price target.
-            if (task is not None and task["kind"] == "sweep" and not backlog and not seeding
+            if (task is not None and task["kind"] in ("sweep", "photo") and not backlog and not seeding
                     and not pa_mention and isinstance(lst.get("listed_at"), datetime)
                     and (datetime.now(timezone.utc) - lst["listed_at"]).total_seconds()
                     > STALE_LISTING_HOURS * 3600):
@@ -3941,6 +4120,15 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                           "seeding the rest silently (check the sweep's group)", file=sys.stderr)
                     new_count += 1
                 backlog = True
+            # The same for listings only their photos gave away: a picture that fits too much must not flood.
+            if photo and not seeding and not backlog and not pa_mention:
+                recent = PHOTO["pinged"][name] = [t for t in PHOTO["pinged"].get(name, []) if time.monotonic() - t < 3600]
+                if len(recent) >= PHOTO_NEW_CAP:
+                    print(f"[{ts}] [{name}] over {PHOTO_NEW_CAP} listings recognised by photo within an hour: "
+                          f"recorded silently: {lst['url']}", file=sys.stderr)
+                    backlog = True
+                else:
+                    recent.append(time.monotonic())
             # ...but a backlog listing UNDER a price target is exactly what the target is for:
             # ping it (labelled as an older listing) rather than record it as already alerted.
             # Capped, so a reworked rule can't flood. (A watch's very first run stays silent.)
@@ -3962,6 +4150,9 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             if pa_mention and not _check_target(lst, pa_rule, grade, grade_from):
                 seen_prices.pop(item_id, None)
                 continue
+            if not pa_mention:
+                line, odd = _photo_line(lst, grade)
+                lst["_notes"] += [line] if odd else []
             ref, below = _compare(lst, grade, ask=True)
             seen_prices[item_id] = (cur, cur_str, 1 if below else 0)
             if not webhook or webhook.startswith("PASTE_"):
@@ -4102,6 +4293,105 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
         if not n_matched and task is None:
             idle_watches.append(watch["name"])
 
+    def _ask_photo(lst, task):
+        """No title rule knows this listing: have its photo looked at, once, if it may be one of the cards."""
+        item, up = lst["item_id"], lst.get("listed_at")
+        if task["kind"] != "alike" and isinstance(up, datetime) and up < PHOTO["from"]:
+            return                                     # an earlier segment did, or it is no news any more
+        if (lst.get("_known") or item in PHOTO["asked"] or item in PHOTO["open"] or PHOTO["failed"][item] >= 3
+                or not all_regions_ok(lst) or (lst.get("price_low") or 0) < PHOTO_ASK_FROM
+                or conn.execute("SELECT 1 FROM photos WHERE item_id=?", (item,)).fetchone()):
+            return
+        if any(title_settles(lst, w) for w in watches):
+            return                                     # a card that this search isn't for: its own searches see it
+        cards = photo_candidates(lst, watches)
+        if cards:
+            PHOTO["open"][item] = (lst, task)
+            PHOTO["check"].ask(item, lst["image"], cards, lst.get("slab"))
+
+    def all_regions_ok(lst):
+        return bool(cfg.get("all_regions")) or passes_region(lst.get("location"), cfg_regions, cfg_allow_unknown_region)
+
+    def _photo_answers():
+        """The photos looked at since the last call: a recognised card goes through its watch's other rules now."""
+        for item, ans in PHOTO["check"].answers():
+            if isinstance(item, tuple):                # (see _find_samples)
+                name, url = item
+                if ans.get("watch") == name and ans["sure"] and ans["grade"]:
+                    PHOTO["samples"][name] = url
+                continue
+            lst, task = PHOTO["open"].pop(item)
+            if ans.get("error"):
+                PHOTO["failed"][item] += 1             # (asked again when a search returns it again)
+                PHOTO["misses"] += 1
+                PHOTO["stats"]["not loaded"] += 1
+                if PHOTO["misses"] >= PHOTO_MISSES:
+                    _photo_off(ans["error"])
+                    return
+                continue
+            PHOTO["asked"][item], PHOTO["misses"] = time.monotonic(), 0
+            PHOTO["stats"]["looked at"] += 1
+            wi, w = by_name.get(ans["watch"], (None, None))
+            if w is None:
+                continue
+            PHOTO["stats"]["recognised"] += 1
+            print(f"[{ts}] [{ans['watch']}] recognised by photo ({ans['why']}; {ans['points']} points, {ans['cells']} cells): "
+                  f"{lst['price_str']} {lst['title'][:80]} {lst['url']}")
+            conn.execute("INSERT OR REPLACE INTO photos (item_id, watch, grade, sure, why, ts) VALUES (?,?,?,?,?,?)",
+                         (item, ans["watch"], ans["grade"], int(ans["sure"]), ans["why"], datetime.now(timezone.utc).isoformat()))
+            conn.commit()
+            lst["_photo"], lst["_via"], lst["_q"] = ans, task["kind"], set()      # (no search's "first run": never silent)
+            _run(wi, w, _Results([lst]), rot, task=task if task["kind"] == "alike" else {
+                "key": "photo", "kind": "photo", "query": "photo", "watches": [ans["watch"]]})
+        if len(PHOTO["asked"]) > 20000:                # (days of listings: forget the oldest half)
+            for item in sorted(PHOTO["asked"], key=PHOTO["asked"].get)[:10000]:
+                del PHOTO["asked"][item]
+
+    def _photo_off(why):
+        """eBay's pictures can't be loaded from here: titles only, until the next segment tries again. Said once a week."""
+        PHOTO["check"].close()
+        PHOTO["check"] = None
+        tasks[:] = [t for t in tasks if t["kind"] not in ("photo", "alike")]
+        msg = (f"The last {PHOTO['misses']} listing photos couldn't be loaded ({why}), so listings are recognised by their "
+               "titles only for now. Everything else works as usual, and the monitor keeps trying.")
+        print(f"[{ts}] photo check off: {msg}", file=sys.stderr)
+        last = _parse_utc(meta_get(conn, "photo_notice") or "")
+        if last and datetime.now(timezone.utc) - last < timedelta(days=7):
+            return
+        if webhook and not webhook.startswith("PASTE_"):
+            try:
+                send_simple_discord(webhook, "ℹ️ Photo check", msg, 0xF39C12, silent=True)
+            except Exception as e:
+                print(f"photo check notice error: {e}", file=sys.stderr)
+                return
+        meta_set(conn, "photo_notice", datetime.now(timezone.utc).isoformat(timespec="seconds"))
+
+    def _find_samples(t, listings):
+        """The picture search needs a photo that shows the real card: have one of the target search's slabs looked at."""
+        cards = photo_cards(watches)
+        for name in t["watches"]:
+            if name not in cards or name in PHOTO["samples"]:
+                continue
+            for x in listings:
+                key = (name, x.get("image"))
+                if x["item_id"] in TARGET_SEEN.get(name, ()) and x.get("image") and key not in PHOTO["tried"]:
+                    PHOTO["tried"].add(key)
+                    PHOTO["check"].ask(key, x["image"], {name: cards[name]}, True)
+                    break
+
+    def _alike_turn(t):
+        """The picture search of the next price target whose card there is a photo of, None if there is none yet."""
+        turn = int(meta_get(conn, "alike_turn") or 0)
+        for i in range(len(t["rules"])):
+            name, rule = t["rules"][(turn + i) % len(t["rules"])]
+            picture = PHOTO["check"].picture(PHOTO["samples"][name]) if name in PHOTO["samples"] else None
+            if picture:
+                meta_set(conn, "alike_turn", str((turn + i + 1) % len(t["rules"])))
+                return {**t, "rule": rule, "watches": [name], "query": f"{t['query']} {_short_name(name)}", "params": {
+                    **t["params"], "_picture": picture, "_grade": rule["grade"],
+                    "_udlo": f"{band_floor(by_name[name][1], rule):.2f}", "_udhi": f"{rule['below']:.2f}"}}
+        return None
+
     def _band_hit(t, x):
         rule, p = t["rule"], x.get("price_low")
         return (under_target(rule, p) and x.get("currency") in (None, "USD") and not is_price_range(x.get("price_str"))
@@ -4124,10 +4414,24 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                     turns = turns[:1]
                 query = turns[BAND_TURNS[t["key"]] % len(turns)]
                 BAND_TURNS[t["key"]] += 1
+            elif t["kind"] == "photo":         # what went up since the last look (eBay shows it minutes later)
+                asked_at = datetime.now(timezone.utc)
+                since = max(PHOTO["last"] or PHOTO["from"], asked_at - timedelta(hours=1)) - timedelta(seconds=API_LAG)
+                params = {**params, "_since": since.strftime("%Y-%m-%dT%H:%M:%SZ")}
+            elif t["kind"] == "alike":
+                found = _alike_turn(t)
+                if not found:                  # no photo to search with yet: soon
+                    task_runs["alike"] -= 1
+                    TASK_CLOCK[t["key"]] = time.monotonic() - max(0.0, task_every(t) - 120.0)
+                    return
+                t, query, params = found, found["query"], found["params"]
             res = fetch_listings(domain, query, params=params)
             # eBay pads thin results with "fewer words" near-misses, so a real sweep / band page
             # can be mostly padding: only a page with (almost) nothing on-topic is a soft-block.
             ok = bool(getattr(res, "page_ok", False)) and not _irrelevant_page(query, res, min_frac=0.05)
+            if ok and t["kind"] == "photo":
+                PHOTO["last"] = asked_at
+                meta_set(conn, "photo_last", asked_at.isoformat(timespec="seconds"))
             if ok and t["kind"] == "sweep":
                 sweep_answered(t, back, getattr(res, "total", 0))
                 if not res and not back:
@@ -4138,7 +4442,7 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             print(f"[{t['kind']} {t['query'][:48]!r}] fetch error: {e}", file=sys.stderr)
             res, ok = [], False
         if ok:
-            listings = _Results(x for x in res if t["kind"] != "band" or _band_hit(t, x))
+            listings = _Results(x for x in res if t["kind"] not in ("band", "alike") or _band_hit(t, x))
             listings.page_ok = True
             # A geo-shifted page (non-US runner) must not count as this sweep's first run.
             listings.na_ok = bool(res) and sum(canon_region(x.get("location")) in ("US", "CA")
@@ -4151,6 +4455,11 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                         x["_q"], x["_via"] = {qtok}, t["kind"]
                     listings.q_ok = frozenset({qtok})
                     _run(wi, w, listings, rot, task=t)
+            if PHOTO["check"] and t["kind"] in ("sweep", "photo", "alike"):
+                for x in listings:
+                    _ask_photo(x, t)
+            if PHOTO["check"] and t["kind"] == "target":
+                _find_samples(t, listings)
             if t["kind"] == "target":
                 TARGET_FAILS[t["key"]] = 0
                 if not res:
@@ -4213,7 +4522,9 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
         full pass, so the pass keeps >= 1 slot in 5 however slow the pace gets (priority sweeps
         come first, so they keep their cadence; the rest wait for the next gap)."""
         n = 0
-        for t in tasks:
+        if PHOTO["check"] and tasks:
+            _photo_answers()
+        for t in list(tasks):
             if (limit is not None and n >= limit) or _past_stop():
                 break
             if task_due(t):
@@ -4328,6 +4639,7 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                  + f", price bands {task_runs['band']}"
                  + (f" ({task_runs['band_failed']} failed)" if task_runs['band_failed'] else "")
                  + (f", target searches {task_runs['target']}" if task_runs['target'] else "")
+                 + (f", photo searches {task_runs['photo'] + task_runs['alike']}" if task_runs['photo'] + task_runs['alike'] > 0 else "")
                  + (f" ({task_runs['target_failed']} failed)" if task_runs['target_failed'] else "")
                  if task_runs else "")
               + (f"; listed->pinged median {lat[len(lat) // 2] / 60:.1f} min, max {lat[-1] / 60:.1f} min "
@@ -4554,7 +4866,7 @@ _WATCH_KEYS = {"name", "query", "queries", "require", "match_any", "exclude", "g
                "allow_auctions", "allowed_regions", "allow_unknown_region", "all_regions",
                "price_drop_pct", "price_drop_min", "below_market_pct", "below_market_floor",
                "below_ask_pct", "reference_override", "rotate_queries", "max_queries", "exclude_played",
-               "price_band_query", "price_band_floor", "api_queries", "catalog", "market", "min_price_named"}
+               "price_band_query", "price_band_floor", "api_queries", "catalog", "market", "min_price_named", "photo"}
 _WATCH_LANGS = {"english", "any", "japanese", "chinese", "korean"}
 # Numeric settings: a string here ("500", "5%") raises mid-scan.
 _NUMERIC_KEYS = ("min_price", "max_price", "price_drop_pct", "price_drop_min", "below_market_pct",
@@ -4745,6 +5057,30 @@ def _validate_api(cfg, watches, warnings):
             warnings.append(f"{tag}: search {q[:40]!r}... is {len(q)} characters; eBay's API cuts it at {API_QUERY_CHARS}")
 
 
+def _validate_photos(watches, warnings):
+    """A card's "photo" settings: with a typo there, only its titles would be recognised."""
+    given = [(w.get("name"), w["photo"]) for w in watches if "photo" in w]
+    try:                                       # (the pictures' names can be read without the packages)
+        with zipfile.ZipFile(os.path.join(HERE, "photo_refs.npz")) as z:
+            known = {n.split("/")[0] for n in z.namelist()}
+    except (OSError, zipfile.BadZipFile):
+        known = set()
+        if given:
+            warnings.append("photo_refs.npz can't be read: listings are recognised by their titles only")
+    for tag, p in given:
+        if not isinstance(p, dict) or not p.get("art") or not isinstance(p.get("number"), str):
+            warnings.append(f"{tag}: 'photo' needs \"art\" (from photo_refs.npz) and \"number\" (as printed on the card, in quotes)")
+            continue
+        for key in p["art"] if isinstance(p["art"], list) else [p["art"]]:
+            if known and key not in known:
+                warnings.append(f"{tag}: 'photo': no artwork {key!r} in photo_refs.npz (see tools/photo_refs.py)")
+        if p.get("language", "english") not in ("english", "japanese"):
+            warnings.append(f"{tag}: 'photo': language {p['language']!r} must be english or japanese")
+        for k in p:
+            if k not in ("art", "number", "language", "strict", "unique", "label", "border", "not") and not k.startswith("_"):
+                warnings.append(f"{tag}: 'photo': unknown key {k!r} is ignored (typo?)")
+
+
 def _validate_target_searches(cfg, watches, warnings):
     """"target_searches": a typo would leave a price target to the slow searches without a word."""
     searches = cfg.get("target_searches")
@@ -4790,6 +5126,7 @@ def _validate_top(cfg, watches, warnings):
     try:
         _validate_api(cfg, watches, warnings)
         _validate_target_searches(cfg, watches, warnings)
+        _validate_photos(watches, warnings)
         mq = cfg.get("max_queries_per_watch")
         if mq and not _bad_number(mq) and int(mq) < 2:
             for w in watches:
@@ -5042,7 +5379,7 @@ def main():
         TARGET_SEEN.clear()
         TARGET_FAILS.clear()
         TARGET_HOLD.clear()
-        task_list = scan_tasks(cfg)   # sweeps / price bands: run inside full passes, and between them
+        photo_start(cfg, conn)
         full_starts = []
         full_passes = prio_passes = task_scans = clean_fulls = fail_streak = 0
         bad_fulls = 0
@@ -5058,6 +5395,7 @@ def main():
                     break
                 time.sleep(EBAY_BLOCK["next_probe"] - now)
                 continue
+            task_list = scan_tasks(cfg)   # sweeps / price bands...: run inside full passes, and between them
             set_api_pace(cfg, task_list)
             interval = poll * API["pace"] * api_slowdown()
             due_full = last_full is None or (now - last_full) >= interval
@@ -5068,7 +5406,7 @@ def main():
                 print("too few API calls left today for a full pass: only the fast searches run.", file=sys.stderr)
                 last_full, due_full = now, False
             due_prio = bool(prio_cfg) and (PRIO_CLOCK["at"] is None or now - PRIO_CLOCK["at"] >= prio_interval)
-            due_task = any(task_due(t, now) for t in task_list)
+            due_task = any(task_due(t, now) for t in task_list) or bool(PHOTO["check"] and PHOTO["check"].ready())
             try:
                 if due_full and can_full:
                     full_starts.append(now)
@@ -5136,8 +5474,15 @@ def main():
                     wake.append(at)
             if not wake:
                 break             # nothing more fits in this window
-            time.sleep(min(wake) - now)
+            if PHOTO["check"]:
+                PHOTO["check"].wait(min(wake) - now)      # (a photo that has been looked at isn't kept waiting)
+            else:
+                time.sleep(min(wake) - now)
         PASS_STOP["at"] = None
+        if PHOTO["check"] or PHOTO["stats"]:
+            print(f"photo check: {dict(PHOTO['stats'])}" + (f" ({PHOTO['check'].speed()})" if PHOTO["check"] else ""))
+            if PHOTO["check"]:
+                PHOTO["check"].close()
         print(f"loop finished: {full_passes + prio_passes + task_scans} pass(es) ({full_passes} full, "
               f"{prio_passes} priority, {task_scans} sweep/band-only) over {args.loop_for_minutes:g} min.")
         if len(full_starts) > 1:

@@ -363,13 +363,13 @@ check("a card without a target for that grade isn't in it", [m.target_task({**TS
 _c = m.effective_config(TCFG)
 _every = lambda: {(t["kind"], t["watches"][0]): m.task_every(t) for t in m.scan_tasks(_c)}
 new_process()
-check("how often: targets every minute, group searches every 3, a covered card's own price search every hour", _every(),
-      {("target", "Ray"): 60, ("sweep", "Ray"): 180, ("band", "Ray"): 3600, ("band", "Tyra"): 3600})
+check("how often: targets every minute, group searches every 3, a covered card's own price search every 90", _every(),
+      {("target", "Ray"): 60, ("sweep", "Ray"): 180, ("band", "Ray"): 5400, ("band", "Tyra"): 5400})
 m.API["uncovered"] = {"Tyra"}
 check("...every 10 minutes if the target search has lost the card", _every()[("band", "Tyra")], 600)
 new_process()
 _other = {**_c, "target_searches": [{**TS, "watches": ["Ray"]}]}
-check("...or if none covers it", [m.task_every(t) for t in m.scan_tasks(_other) if t["kind"] == "band"], [3600, 600])
+check("...or if none covers it", [m.task_every(t) for t in m.scan_tasks(_other) if t["kind"] == "band"], [5400, 600])
 keys(False)
 check("on the website there are none", [t["kind"] for t in m.scan_tasks({**TCFG, "sweep_interval_seconds": 30, "price_band_interval_seconds": 600})], ["sweep", "band", "band"])
 keys(True)
@@ -422,9 +422,9 @@ check("under the target in the search only: looked up every 15 minutes, not ever
 _it["_own"] = 1440
 check("...once it really is, an @mention at its own price", [(c["event"], c["mention"], c["price"]) for i, c in day(cfg=TCFG).items() if i == I(503)], [("price_alert", "42", 1440.0)])
 _words, EB.sent = "rayquaza vmax psa 10", []
-segment({**TCFG, "sweeps": []}, minutes=125)
+segment({**TCFG, "sweeps": []}, minutes=185)
 _own = [s for s in EB.sent if s["sort"] == "price" and "Card Name" not in s.get("aspect_filter", "") and "tyranitar" not in s.get("q", "")]
-check("a covered card's own price search: hourly, always by its words (the target search has the item details already)", [s.get("q") for s in _own], [_words] * 3)
+check("a covered card's own price search: every 90 minutes, always by its words (the target search has the item details already)", [s.get("q") for s in _own], [_words] * 3)
 _was, _t = EB.stock, next(t for t in m.scan_tasks(m.effective_config(TCFG)) if t["kind"] == "target")
 EB.stock, EB.sent = [item(1000 + i, "Rayquaza VMAX 218/203 PSA 10", 1510 + i, **RN) for i in range(430)], []
 check("over 200 in its window: the next pages too", (len(m.fetch_listings("www.ebay.com", _t["query"], params=_t["params"])), [s.get("offset") for s in EB.sent], m.API["pages"][_t["query"]]),

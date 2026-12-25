@@ -9,6 +9,9 @@ Watches eBay for matching cards and posts a Discord notification when:
   **asking** prices, and the alert says "below asking". See
   [Market price & below-market deals](#market-price--below-market-deals).
 
+A listing whose title doesn't name the card ("mew psa 10") is recognised by its **photo**: see
+[Photo check](#photo-check).
+
 **Auction (bid) listings are excluded** by default — only fixed-price / Buy-It-Now
 listings are tracked (set `include_auctions: true`, or per-watch `allow_auctions`,
 to include them).
@@ -139,7 +142,7 @@ of whether any local machine is on:
   Band pages come back unsorted and padded with other grades, so only listings that hit the
   rule are processed and a band only ever raises target pings (never new/drop/below-asking).
   On the API a band takes turns between that word search and the card's catalogue number, which finds
-  the slabs whose title words don't fit; a card in a target search needs its own band only once an hour
+  the slabs whose title words don't fit; a card in a target search needs its own band only every 90 min
   (see [Official eBay API](#official-ebay-api)).
 - **Full passes** of every watch's own queries (`max_queries_per_watch`) run back to back
   (`poll_interval_seconds` 0) in the remaining request budget (~15-20 min per pass), with at
@@ -217,12 +220,13 @@ switches to it by itself as soon as both keys exist. It has run on the API since
 What changes with the API:
 
 - **Cadence** follows the daily quota (5,000 searches by default, resets at midnight Pacific): target
-  searches every minute, sweeps every 3 min, a full pass every ~2 h, and from 10 PM to 5 AM Pacific all of
-  them half as often (only 9% of the matching listings went up in those hours). That is about 4,650
-  searches a day. The intervals stretch by themselves when the calls left today run short, and the log
+  searches every minute, sweeps every 3 min, a full pass every ~2.5 h (~2 h without the
+  [photo check](#photo-check)), and from 10 PM to 5 AM Pacific all of them half as often (only 9% of the
+  matching listings went up in those hours). That is about 4,700 searches a day. The intervals stretch by themselves when the calls left today run short, and the log
   shows the count. A top-level `"api"` object in `config.json` overrides `target_interval_seconds`,
   `sweep_interval_seconds`, `sweep_priority_interval_seconds`, `price_band_interval_seconds`,
-  `poll_interval_seconds`, `quiet_from_hour`, `quiet_to_hour` and `quiet_slowdown`. The real quota is read
+  `poll_interval_seconds`, `photo_interval_seconds`, `photo_min_price`, `alike_interval_seconds`,
+  `quiet_from_hour`, `quiet_to_hour` and `quiet_slowdown`. The real quota is read
   from eBay; `daily_calls` only matters if that fails.
 - **Target searches** (config `target_searches`) are the fast lane of the cards with a price target. One
   search covers several of them, by the card names in eBay's item details plus the grade:
@@ -237,7 +241,7 @@ What changes with the API:
   PSA 10s of the six cards in their price ranges. **After giving another card a price target, add it to one**
   (its name as in the item details of its listings), or its price cuts are only looked for every 10 min.
   Every full pass compares what they see with the cards' own searches. If one misses over 40% of a card's
-  listings, returns nothing or is refused, that card's own price search goes from once an hour back to every
+  listings, returns nothing or is refused, that card's own price search goes from every 90 min back to every
   10 min by itself, and a silent "Fast price search" notice says so.
 - **How fast can a ping be?** A new listing or price takes ~3.5 min to appear in eBay's own search (median;
   4 to 5.5 at most). Six ways to ask, polled side by side for ten minutes on 2026-12-24 (title words, item
@@ -276,6 +280,70 @@ What changes with the API:
 - **Access**: eBay's documentation calls production use of its Buy APIs partner-only, but a personal
   Production keyset can search (confirmed 2026-12-24, 5,000 searches a day). If eBay ever refuses, the
   Discord notice quotes its message.
+
+### Photo check
+
+Some sellers don't name the card: "mew psa 10" for the Mew ex 232/091, "Pokémon card scarlet & violet 151".
+No title rule can catch those without catching every other Mew. So the monitor also looks at the listing's
+first photo (`photo_check.py`), in two steps:
+
+1. **Is the card's artwork in it?** The details of the picture are compared with those of every watched
+   card. They have to agree on one placement of the card and to cover most of the artwork.
+2. **Which print is it?** Other languages and reprints share an artwork, so the slab's label or the bottom
+   of a raw card is read: card number, language and, on a label, the grade.
+
+All of it runs on the machine the monitor runs on; the photos come from eBay's picture server, which needs
+none of the daily searches. `photo_refs.npz` holds numbers that describe each artwork, no pictures. Of a
+listing, only its number, the card, the grade and what decided it are kept (`seen.db`, table `photos`).
+
+**What it does**
+
+- **Finds listings whose title doesn't name the card**: each one that a search returned and no title rule
+  recognised, if it is a single card from $40 up and nothing in the title, price or location rules the card
+  out (another card *number* does not: sellers mistype those). A photo with two different watched cards is a
+  set, not a card. A recognised one goes through all the card's other rules and pings like any listing, plus
+  "📷 The title doesn't name this card: recognised by its photo" ("...say which printing this is" for a card
+  with a `min_price_named` that costs less than its `min_price`). When the small print can't be read, the
+  ping says so and never @mentions below 40% of a target. More than 6 an hour of one card are recorded
+  silently.
+- **Checks the photo before a ping** that a title set off. A price-target ping says "📷 The photo shows this
+  card", and any ping warns when the photo shows another card, another language or a slab with another
+  grade. Nothing is held back because of a photo; a price-target ping waits 6 s for it at most.
+
+**Where such listings come from** (besides the group searches): a *photo search* for everything new among
+eBay's single cards from $100 up (`photo_min_price`), whatever the title says, every 10 min; and a *picture
+search*, eBay's own search by photo, for slabs that look like a card with a price target and cost less than
+it, one card every 30 min in turn. The second also finds old listings whose price was cut. Both together
+take ~160 of the 5,000 searches a day, which is why full passes went from every 2 h to every 2.5 h.
+
+**What it can't see**: a listing without the card's name that costs under $100, unless a group search
+returns it; one that was up before the check first ran, unless its price falls under a target; a card that
+isn't in the first photo, or fills less than a fifth of its height.
+
+**Measured** on 2026-12-24 with the photos of ~1,500 live listings (44 cards): about 96% of the listings
+whose title names the card are recognised (the rest: glare, sleeves, tape, tiny or several cards), and every
+photo that was taken for one of the cards did show it. It also found some 45 copies for sale whose title no
+rule could recognise, from a $2,899 PSA 10 Giratina V to a $98 Rayquaza 3/17, and several listings whose
+photo shows a different card than the title. A look takes 1 to 3 s on an ordinary PC, one core.
+On 2026-12-26 the same for the three newest cards, with 1,250 more photos: 318 of 327 Mega Rayquaza 138/103,
+400 of 413 Mega Gengar 284/217 and 123 of 126 Light Arcanine 12/105 are recognised. The missing ones are mostly
+listings whose photo shows something else (a Japanese or Spanish copy, a sticker pack, the card's back).
+None of those photos was taken for a wrong card, except the English card on metal cards, keychains, posters and
+two Portuguese slabs, which their titles rule out (and the label's "PT" now does, too).
+
+**When it can't work** the monitor goes on with titles only: without the packages in
+`requirements-photo.txt` (the log says "photo check: off" and why), or when 30 photos in a row can't be
+loaded (a silent notice, once a week; the next segment tries again). `"api": {"photo_interval_seconds": 0}`
+in `config.json` switches it off.
+
+**To add a card**: get a clean scan of it, cut at its edges, then
+
+```
+pip install --no-deps -r requirements-photo.txt
+python tools/photo_refs.py zoro001 zoro.png --box full        # full-art card; see --help for the others
+```
+
+and give the watch its `photo` settings (below). Without them the card is watched by title only.
 
 > Notes: The local Windows Task Scheduler job has been **disabled** to avoid
 > duplicate alerts (cloud is now the single source). GitHub disables scheduled
@@ -399,6 +467,16 @@ Add entries to the `watches` array in `config.json`:
   title with another card number never counts); optional `not` (extra words that rule a listing out) and
   `min_price`. Excludes, grades, language, price and region rules all still apply. Sellers misuse some
   numbers for other cards, so check a number's listings before adding it, and leave the bad ones out.
+- `photo` — how to recognise the card in a listing's [photo](#photo-check):
+  ```json
+  "photo": {"art": "zoro001", "number": "OP01-001"}
+  ```
+  `art`: its key in `photo_refs.npz` (a list, if several artworks count); `number`: as printed on the card
+  (`"232/091"`, `"SM191"`, `"No.196"`). Optional: `language` (`"english"` or `"japanese"`; default: the watch's own),
+  `label` (other numbers a slab's label may give), `strict: true` (another print in that language has the same
+  artwork, so the number must be readable), `unique: true` (no other print at all has it: no number needed),
+  `border: "foil"` (a reverse holo whose regular print has a yellow border), `not` (words in a title that rule it out
+  here only).
 - `match_any` — **name-fallback / multi-signature matching.** A list of signatures;
   a listing matches if it satisfies ANY one. Each signature is a require-list (same
   format as `require`). Use one signature keyed on the card number and another on

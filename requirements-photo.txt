@@ -1,0 +1,15 @@
+# The photo check (photo_check.py). Optional: without these packages the monitor recognises listings by their
+# titles only. Complete and pinned, to be installed with
+#     pip install --no-deps -r requirements-photo.txt
+# (--no-deps because rapidocr asks for the OpenCV build that needs a screen's libraries; the headless one does the
+# same work on a server.)
+opencv-python-headless==5.1.0.95
+numpy==2.4.6
+onnxruntime==1.32.0
+rapidocr-onnxruntime==1.4.4
+pyclipper==1.4.0
+shapely==2.2.0
+pillow==13.0.0
+PyYAML==6.0.5
+six==1.17.0
+tqdm==4.70.2

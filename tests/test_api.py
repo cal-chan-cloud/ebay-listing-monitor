@@ -159,9 +159,9 @@ with open(os.path.join(ROOT, "config.json"), encoding="utf-8") as f:
     REAL = json.load(f)
 keys()
 real = m.effective_config(REAL)
-check("API mode replaces the website's back-to-back cadence", (real["poll_interval_seconds"], real["sweep_interval_seconds"]), (7500, 180))
+check("API mode replaces the website's back-to-back cadence", (real["poll_interval_seconds"], real["sweep_interval_seconds"]), (9000, 180))
 check("...config \"api\" wins, numbers only", [m.effective_config({**REAL, "api": {"sweep_interval_seconds": 60, "poll_interval_seconds": "x",
-      "watches": []}})[k] for k in ("sweep_interval_seconds", "poll_interval_seconds")], [60, 7500])
+      "watches": []}})[k] for k in ("sweep_interval_seconds", "poll_interval_seconds")], [60, 9000])
 ok("...and it leaves the watches alone", real["watches"] is REAL["watches"])
 _long = [q for q in [q for w in REAL["watches"] for q in m.watch_queries(w) + [w.get("price_band_query") or ""]]
          + [s.get("api_query") or s["query"] for s in REAL["sweeps"]] if len(q) > m.API_QUERY_CHARS]
@@ -181,10 +181,12 @@ SLIM = {**REAL, "sweeps": [{**s, "watches": s["watches"][:1]} for s in REAL["swe
 check("(the slimmed config makes the same searches)", [len(m.scan_tasks(m.effective_config(c))) for c in (REAL, SLIM)], [11, 11])
 # (Nothing here is filed under a catalogue number, so every card falls back on its word searches too: the most a day can take.)
 _STOCK = lambda: [item(1, "One Piece Luffy ST26-005 SP English", 600)] + [          # (one match: healthy; one slab per target search)
-    item(2 + i, t, 2000, slab=("PSA", "10"), _name=n) for i, (t, n) in enumerate((("Rayquaza VMAX 218/203 PSA 10", "Rayquaza VMAX"),
-                                                                                  ("Tyranitar V 155/163 PSA 10", "Tyranitar V")))]
+    item(2 + i, t, 2000, slab=("PSA", "10"), _name=n, _looks=a) for i, (t, n, a) in enumerate((
+        ("Rayquaza VMAX 218/203 PSA 10", "Rayquaza VMAX", "rayquaza218"), ("Tyranitar V 155/163 PSA 10", "Tyranitar V", "tyranitar155")))]
 for _quota, _name in ((5000, "the default quota"), (2000, "a much smaller quota")):
     fresh_db(f"day{_quota}")
+    Photos.reset("" if _quota == 5000 else "not in this test")
+    Photos.answer = {"rayquaza218": {"grade": "psa10"}, "tyranitar155": {"grade": "psa10"}}
     Clock.start, Clock.t = datetime(2026, 12, 24, 8, 0, 5, tzinfo=timezone.utc), 0.0     # a new quota day
     restart(quota=_quota, stock=_STOCK())
     POSTS.clear()
@@ -196,7 +198,10 @@ for _quota, _name in ((5000, "the default quota"), (2000, "a much smaller quota"
         _full += len(re.findall(r"\(full scan", _seg))
         Clock.t += 60                                                  # the next segment starts
     ok(f"a day of the real config fits {_name} ({_peak:,} of {_quota:,} calls, {_full} full passes)",
-       0.70 * _quota < _peak <= 0.96 * _quota and "used up" not in _lg and EB.web == 0 and not POSTS, (_peak, POSTS))
+       0.70 * _quota < _peak <= 0.97 * _quota and "used up" not in _lg and EB.web == 0 and not POSTS, (_peak, POSTS))
+    _photo = Counter("alike" if s.get("_picture") else "new" for s in EB.sent if s.get("category_ids") and "Card Name" not in s.get("aspect_filter", "") and "epid" not in s)
+    if _quota == 5000:
+        ok(f"...with the photo check: {_photo['new']} looks at everything new and {_photo['alike']} picture searches", 95 <= _photo["new"] <= 135 and 25 <= _photo["alike"] <= 45, _photo)
     _hours = [m._pacific(s["_at"]).hour for s in EB.sent if "Card Name" in s.get("aspect_filter", "")]
     _night, _daytime = sum(h >= 22 or h < 5 for h in _hours) / 7, sum(5 <= h < 22 for h in _hours) / 17
     ok(f"...the target searches run {_daytime:.0f} times an hour by day, {_night:.0f} at night",
@@ -204,15 +209,16 @@ for _quota, _name in ((5000, "the default quota"), (2000, "a much smaller quota"
     if _quota == 5000:
         _at = [(s["_at"], m._pacific(s["_at"]).hour) for s in EB.sent if s.get("q") == m.watch_queries(REAL["watches"][0])[0]]     # (one per full pass)
         _apart = [sorted((b - a).total_seconds() / 60 for (a, h), (b, k) in zip(_at, _at[1:]) if all((x >= 22 or x < 5) == n for x in (h, k))) for n in (True, False)]
-        ok(f"...full passes start {_apart[1][len(_apart[1]) // 2]:.0f} minutes apart by day, {_apart[0][0]:.0f} at night",
-           120 <= _apart[1][len(_apart[1]) // 2] < 165 and 240 <= _apart[0][0] < 330, _apart)
+        ok(f"...full passes start {_apart[1][len(_apart[1]) // 2]:.0f} minutes apart by day, at most two in a night",
+           145 <= _apart[1][len(_apart[1]) // 2] < 190 and len(_apart[0]) <= 1, _apart)
     _by = {}
     for s in EB.sent:
         if "itemStartDate" in s["filter"]:
-            _by.setdefault(s["q"], []).append((s["_at"], s["filter"].split("itemStartDate:[")[1][:19]))
+            _by.setdefault(s.get("q", "everything new, for the photo check"), []).append((s["_at"], s["filter"].split("itemStartDate:[")[1][:19]))
     _gaps = [(q, a[0], b) for q, v in _by.items() for a, b in zip(v, v[1:])
              if b[1] > (a[0] - timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%S")]
-    ok(f"...each group search's date windows overlap all day ({sum(map(len, _by.values()))} of them)", len(_by) == 3 and not _gaps, _gaps[:3])
+    ok(f"...each group search's date windows overlap all day ({sum(map(len, _by.values()))} of them)",
+       len(_by) == 3 + (_quota == 5000) and not _gaps, _gaps[:3])
 def _reserve(hour):
     Clock.start, Clock.t = datetime(2026, 12, 24, hour, 0, tzinfo=timezone.utc), 0.0
     m.API.update(limit=5000, used=0, reset=Clock.now() + timedelta(hours=1))
@@ -381,7 +387,8 @@ check("...a listing under a target @mentions, one with several variations just p
 
 print("== a relisted card: eBay's newest-first order leaves it at its first date ==")
 SWEEPS = lambda n: ["itemStartDate" in s["filter"] for s in EB.sent[n:] if s.get("q", "").startswith("(")]
-segment(CFG, minutes=3)                                     # (the full pass, if one is due)
+while "(full scan" not in segment(CFG, minutes=20)[2]:      # (until a full pass has just run)
+    pass
 CARDS.clear(); POSTS.clear()
 EB.stock += [item(7300, WORDS.format("Lugia"), 940, minutes=60 * 24 * 60,
                   itemCreationDate=Clock.ago(minutes=1).strftime("%Y-%m-%dT%H:%M:%S.000Z"))]
