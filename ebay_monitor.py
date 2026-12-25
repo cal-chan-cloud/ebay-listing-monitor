@@ -3379,9 +3379,15 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
         # whenever --reseed is used (e.g. after broadening filters, to avoid a flood
         # of alerts for listings that were already up but newly match). "First run" is
         # a per-watch flag, NOT "no seen rows": a rare card with no live listings (or all
-        # rows pruned after a quiet month) must still alert its first real listing.
+        # rows pruned after a quiet month) must still alert its first real listing. For a group,
+        # price or target search it is over once that search has run for the watch, found or not: a
+        # card added in mid-day waits up to 5 hours for its first full pass, and its first new
+        # listing in that time is news.
         seed_key = f"seeded:{name}"
-        seeded_before = (bool(seen_prices) or meta_get(conn, seed_key) == "1") and name not in pass_seeding
+        _qd_raw = meta_get(conn, f"qdone:{name}")
+        ran_before = task is not None and task_token(task, name) in json.loads(_qd_raw or "[]")
+        seeded_before = ((bool(seen_prices) or meta_get(conn, seed_key) == "1" or ran_before)
+                         and name not in pass_seeding)
         seeding = reseed or (not seeded_before and not notify_existing and not dry_run)
         if seeding and not reseed:
             pass_seeding.add(name)
@@ -3397,7 +3403,6 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             # band, keyed by its rule ("band:<watch>:<grade>:<target>"): a new, raised or added
             # target's band would otherwise @mention every never-seen listing already under it.
             _window = [task_token(task, name)]
-        _qd_raw = meta_get(conn, f"qdone:{name}")
         if _qd_raw:
             q_done = set(json.loads(_qd_raw))
         elif seeded_before:   # migration: an existing watch already ran the legacy window

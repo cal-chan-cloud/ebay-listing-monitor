@@ -558,6 +558,22 @@ check("an old 'raw' copy turns out to be a slab: recorded quietly; the new listi
 check("...with its grade and the target marked as seen", db.execute("SELECT grade, price_alerted FROM seen WHERE item_id=?", (I(140),)).fetchone(), ("psa10", 1))
 check("...also in the runs after", day(), {})
 
+print("== a card added while the monitor runs ==")
+db = fresh_db("added")
+EB.reset()
+EB.stock = ([item(600 + i, "Rayquaza VMAX 217/203 rainbow", 200, minutes=60 + i) for i in range(200)]
+            + [item(800, "Rayquaza VMAX 218/203", 1100, minutes=8000), item(801, "Timeless Celebi 10th Movie holo", 30, minutes=9000)])
+_ray = {**CFG, "poll_interval_seconds": 9000, "sweeps": [{"query": "(rayquaza,celebi)", "watches": ["Ray"]}]}
+_both = {**_ray, "sweeps": [{"query": "(rayquaza,celebi)", "watches": ["Ray", "Celebi"]}],
+         "watches": CFG["watches"] + [{"name": "Celebi", "queries": ["celebi 10th movie"], "match_any": [["celebi", "10th movie"]], "grades": ["ungraded"]}]}
+check("before: the full pass, without the card", (day(cfg=_ray), m.meta_get(db, "seeded:Ray")), ({}, "1"))
+_n = lambda: db.execute("SELECT COUNT(*) FROM seen WHERE watch='Celebi'").fetchone()[0]
+check("the card joins, hours before the next full pass: its group search's page has nothing of it",
+      (day(cfg=_both), _n(), m.meta_get(db, "seeded:Celebi")), ({}, 0, None))
+check("the first new listing pings all the same", [(i, c["event"]) for i, c in day(item(802, "Timeless Celebi 10th Movie", 31, minutes=2), cfg=_both).items()], [(I(802), "new")])
+Clock.t += 2 * 9000
+check("its first full pass records silently what has been up for long", (day(minutes=15, cfg=_both), _n(), m.meta_get(db, "seeded:Celebi")), ({}, 2, "1"))
+
 print("== the typical price ==")
 db = fresh_db("reference")
 EB.reset()
