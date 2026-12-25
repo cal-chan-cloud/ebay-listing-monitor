@@ -24,7 +24,6 @@ card game). Currently watching (English unless noted; grades: ungraded / PSA 10 
 
 **One Piece:**
 - **Luffy ST26-005 SP** — SP only (min_price filters out the cheap base card)
-- **Luffy OP05-119 SEC (Alt / Manga Art)** — the alt-art / manga-art SEC only (the title must say alt / manga / parallel: a bare OP05-119 is also the regular-art SEC and its PRB01 reprint); min_price filters the base card
 - **Luffy ST10-006 One Piece Day Dallas Promo** — the 2025 Dallas event exclusive (not the starter-deck ST10-006)
 
 **Pokémon** (`language: any` — see note):
@@ -56,9 +55,7 @@ card game). Currently watching (English unless noted; grades: ungraded / PSA 10 
 - **Azumarill H4/H32 Aquapolis** — **English** 2003 WOTC e-Card Holo Rare (`azumarill`+`aquapolis`+`h4`; `h4` matches only `H4`, never `H14`/`H24`; `sticker` excluded)
 - **Umbreon H29/H32 Aquapolis** — **English** 2003 WOTC e-Card Holo Rare (`umbreon`+`aquapolis`+`h29`; set name required for the shared e-Card `H`-numbering; distinct from the Karen's Umbreon VS watch)
 - **Shining Gyarados 65/64 Neo Revelation** — **English** 2001 WOTC Secret Rare Holo (`shining gyarados` + `65/64`/`neo revelation`; EU-language prints excluded)
-- **Charizard 100/97 EX Dragon** — **English** 2003 Secret Rare Holo (`charizard` + the full `100/97`, since bare `charizard`/`100` are collision-prone; EU prints excluded)
 - **Dark Dragonair 38/110 Legendary Collection** — **English** 2002 **reverse holo** (`dark dragonair`+`38/110`+`reverse`; the regular non-reverse version is deliberately excluded per request)
-- **Giratina 10/127 Platinum** — **English** 2009 Holo Rare (`giratina` + the full `10/127`; distinct from the Giratina V `186/196` price-alert watch)
 - **Morty's Ninetales 020/141 Pokemon VS** — **Japanese** 2001 gym-leader set (`morty`+`ninetales`; unique name, no number needed)
 - **Articuno Holo #144 Red/Green Gift Set** — **Japanese** 1998 Quick Starter Gift Set (`articuno` + the gift-set name, since bare `144` is just Articuno's Pokédex number)
 - **Seven cards of the 2007 10th Movie Commemoration Set** — **Japanese** holos without a collector number (only a small "10th" film-strip symbol), so they are matched by the card's name plus its nickname or "10th movie" (and by eBay's catalogue number when a title says neither):

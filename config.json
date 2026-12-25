@@ -45,8 +45,8 @@
   "sweep_priority_interval_seconds": 30,
   "price_band_interval_seconds": 600,
   "sweeps": [
-    {"query": "(giratina,mew,mewtwo,rayquaza,luffy,op05,st26,charizard,celebi,deoxys)",
-     "watches": ["Giratina V Alt Art 186/196 (Lost Origin)", "Mew ex 232/091 SIR (Paldean Fates)", "Mewtwo & Mew GX SM191 TAG TEAM (Black Star Promo)", "Rayquaza VMAX Alt Art 218/203 (Evolving Skies)", "Rayquaza V Alt Art 194/203 (Evolving Skies)", "Rayquaza EX 123/124 Full Art (Dragons Exalted)", "Rayquaza 3/17 Holo (POP Series 1)", "Giratina 10/127 — Platinum Holo Rare (English, 2009)", "Rayquaza 144/BW-P — Nobunaga's Ambition Promo (Japanese, 2012)", "Luffy ST26-005 SP", "Luffy OP05-119 SEC (Alt / Manga Art)", "Luffy ST10-006 One Piece Day Dallas Promo", "Charizard 100/97 — EX Dragon Secret Rare (English, 2003)", "Tree of Beginning's Mew — 10th Movie Commemoration Set (Japanese, 2007)", "Timeless Celebi — 10th Movie Commemoration Set (Japanese, 2007)", "Visitor Deoxys — 10th Movie Commemoration Set (Japanese, 2007)"]},
+    {"query": "(giratina,mew,mewtwo,rayquaza,luffy,st26,celebi,deoxys)",
+     "watches": ["Giratina V Alt Art 186/196 (Lost Origin)", "Mew ex 232/091 SIR (Paldean Fates)", "Mewtwo & Mew GX SM191 TAG TEAM (Black Star Promo)", "Rayquaza VMAX Alt Art 218/203 (Evolving Skies)", "Rayquaza V Alt Art 194/203 (Evolving Skies)", "Rayquaza EX 123/124 Full Art (Dragons Exalted)", "Rayquaza 3/17 Holo (POP Series 1)", "Rayquaza 144/BW-P — Nobunaga's Ambition Promo (Japanese, 2012)", "Luffy ST26-005 SP", "Luffy ST10-006 One Piece Day Dallas Promo", "Tree of Beginning's Mew — 10th Movie Commemoration Set (Japanese, 2007)", "Timeless Celebi — 10th Movie Commemoration Set (Japanese, 2007)", "Visitor Deoxys — 10th Movie Commemoration Set (Japanese, 2007)"]},
     {"query": "(squirtle,wartortle,growlithe,arcanine,gyarados,dragonair,ninetales,ninetails,articuno,tyranitar)",
      "watches": ["Squirtle 007/018 McDonald's Promo (Japanese, 2002 e-Series)", "Squirtle No.007 — 1999 Japanese Squirtle Deck / Intro Pack (Japanese)", "Wartortle No.008 — 1999 Japanese Squirtle Deck / Intro Pack (Japanese)", "Growlithe #058 Vending Series 3 (Japanese, 1998)", "Light Arcanine No.059 — Neo Destiny (Japanese, 2001)", "Shining Gyarados 65/64 — Neo Revelation Secret Rare (English, 2001)", "Dark Dragonair 38/110 Reverse Holo — Legendary Collection (English, 2002)", "Morty's Ninetales 020/141 — Pokemon VS (Japanese, 2001)", "Articuno Holo #144 — 1998 Japanese Red/Green Quick Starter Gift Set", "Tyranitar V 155/163 Alt Full Art (Battle Styles)"]},
     {"query": "(houndoom,slowking,azumarill,piplup,psyduck,wailord,espeon,lugia,umbreon,latias)",
@@ -75,27 +75,6 @@
       "language": "english",
       "_min_price_note": "ST26-005 covers both the cheap base card and the SP. Observed: base raws $2-30 and base PSA 10 slabs $120-270; genuine SP raws start at $396 and SP PSA 10s at $1,100. 300 drops both junk clusters without excluding any real SP listing.",
       "min_price": 300,
-      "max_price": null
-    },
-    {
-      "name": "Luffy OP05-119 SEC (Alt / Manga Art)",
-      "_typical_price": "asking ~$225 raw / ~$19,500 PSA 10 (2026-09)",
-      "queries": [
-        "luffy op05-119 manga art",
-        "luffy op05-119 sec alternate art"
-      ],
-      "api_queries": [
-        "epid:4072908229 raw",
-        "epid:4072908229 grade:10|9.5",
-        "epid:9072900152",
-        "epid:7072918168"
-      ],
-      "match_any": [["op05-119", ["alt", "manga", "parallel"]], ["luffy", ["awakening of new era", "awakening of the new era", "op05"], ["alt art 119", "art 119", "manga"]]],
-      "_match_note": "Both signatures need the ART (alt / manga / parallel): a bare op05-119 is also the regular-art SEC and its PRB01 reprint, whose PSA/BGS 10 slabs ($110-170) cleared the $100 floor. 2nd signature = PSA's alt-art label form ('2023 ONE PIECE OP05-AWAKENING OF THE NEW ERA ALT ART #119 MONKEY D. LUFFY PSA 10'), number anchored to 'art' so a cert/pop number can't satisfy it; a label without 'ALT ART' is the regular SEC (2026-10-18 corpus: +4 alt/manga slabs found, -4 regular-art slabs).",
-      "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
-      "language": "english",
-      "_min_price_note": "OP05-119 also matches cheap non-SEC printings. Observed a tight junk cluster at $10-75 (21 of 39 raws), with legitimate copies from $100 up. Raise this if base cards still slip through.",
-      "min_price": 100,
       "max_price": null
     },
     {
@@ -928,33 +907,6 @@
       "max_price": null
     },
     {
-      "name": "Charizard 100/97 — EX Dragon Secret Rare (English, 2003)",
-      "_typical_price": "asking ~$650 raw (2026-09)",
-      "_note": "Pokemon, English (2003 EX Dragon, Secret Rare Holo, illus. Mitsuhiro Arita). Charizard 100/97 (100 > the 97-card set = secret rare). require 'charizard' + the full '100/97' (norm '10097', unique to this card) — bare 'charizard'/'100' are hugely collision-prone. Rejects Base Set Charizard (4/102), Charizard ex 100/100 (Crystal Guardians), Charmander, and — via language 'english' + EU-language excludes (EX Dragon had German/French/etc. prints sharing 100/97) — foreign prints. Verified offline FN=0/FP=0 and live-scraped (90 distinct -> 19 accepted, all genuine 100/97 EX Dragon incl. reverse-holo variants, 0 foreign leak). Vintage PSA 8/9 & CGC 9 -> other_graded (raw + PSA10/BGS10/BGS9.5/CGC10 only).",
-      "queries": [
-        "charizard 100/97 dragon secret rare 2003",
-        "charizard 100 97 ex dragon holo english",
-        "charizard 100/97 ex dragon holo secret rare",
-        "pokemon ex dragon charizard 100/97 holo"
-      ],
-      "api_queries": [
-        "charizard 100 97 ex dragon holo english",
-        "epid:22043374719"
-      ],
-      "catalog": {"epids": ["22043374719"], "title": ["charizard"], "number": "100"},
-      "rotate_queries": true,
-      "max_queries": 3,
-      "_rotation_note": "Rotation on (2026-11-07, owner's request) with max_queries 3: the first two searches keep running every scan (the second feeds the asking reference or finds many listings the first misses); the rest, never run before, rotate through the third slot (+1 request per scan).",
-      "match_any": [["charizard", "100/97"], ["charizard", ["ex dragon 100", "100 ex dragon"]]],
-      "_match_note": "2nd signature = PSA slab-label form ('2003 POKEMON EX DRAGON #100 CHARIZARD PSA 10'); 'frontiers' is excluded because EX Dragon Frontiers Charizard is also #100.",
-      "exclude": ["frontier", "gold star", "100/101", "german", "french", "italian", "spanish", "portuguese", "dutch", "deutsch", "espanol", "francais", "nederlands", "portugues", "italiano", "liga", "ligue"],
-      "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
-      "_language_note": "language 'english' + EU-language excludes: EX Dragon's 100/97 is shared across Western-language prints, so the markers scope to English while terse English listings are kept.",
-      "language": "english",
-      "min_price": null,
-      "max_price": null
-    },
-    {
       "name": "Dark Dragonair 38/110 Reverse Holo — Legendary Collection (English, 2002)",
       "_typical_price": "asking ~$330 raw (2026-09)",
       "_note": "Pokemon, English (2002 Legendary Collection, the REVERSE-HOLO variant of Dark Dragonair 38/110). Identity: 'dark dragonair' + '38/110' + 'reverse'. The 'reverse' token is intentional — Legendary Collection printed both a regular and a reverse-holo (mirror-foil) version of each card, and this watch tracks the reverse per request; regular/non-specified listings are deliberately dropped (the regular is a different, cheaper card). 'reverse' catches 'Reverse Holo'/'Reverse Foil'. Rejects the regular Dark Dragonair, Dark Dragonite 22/110, Jungle Dragonair, and (language 'english' + EU excludes) foreign prints. Verified offline FN=0/FP=0 and live-scraped (100 distinct -> 15 accepted, all genuine reverse-holo 38/110; 34 regular/ambiguous listings correctly excluded). Note: a genuine reverse-holo listing that omits the word 'reverse' would be missed (precision-first). PSA 8/9 & CGC 9 -> other_graded (raw + PSA10/BGS10/BGS9.5/CGC10 only).",
@@ -975,33 +927,6 @@
       "exclude": ["german", "french", "italian", "spanish", "portuguese", "dutch", "deutsch", "espanol", "francais", "nederlands", "portugues", "italiano", "liga", "ligue", "non reverse", "not reverse"],
       "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
       "_language_note": "language 'english' + EU-language excludes scope to the English print; terse English listings (no language word -> 'unknown') are kept.",
-      "language": "english",
-      "min_price": null,
-      "max_price": null
-    },
-    {
-      "name": "Giratina 10/127 — Platinum Holo Rare (English, 2009)",
-      "_typical_price": "asking ~$65 raw (2026-09)",
-      "_note": "Pokemon, English (2009 Platinum base set, Holo Rare, illus. Hajime Kusajima). Giratina 10/127. require 'giratina' + the full '10/127' (norm '10127', unique to Platinum) — bare 'giratina'/'10' collide, notably with the existing Giratina V 186/196 (Lost Origin) watch (cross-checked, 0 double-fire). Catches both the holo and reverse-holo 10/127 (same card number). Rejects the Giratina V 186/196, the Origin Forme, and (language 'english' + EU excludes; Platinum had foreign prints sharing 10/127) foreign prints. Verified offline FN=0/FP=0 and live-scraped (79 distinct -> 31 accepted, all genuine Platinum 10/127 incl. 'Lv.63'/reverse forms, 0 foreign leak; listings that omit the word 'platinum' still match since 10/127 is Platinum-unique). PSA 8/9 & CGC 9 -> other_graded (raw + PSA10/BGS10/BGS9.5/CGC10 only).",
-      "queries": [
-        "giratina 10/127 platinum holo rare",
-        "pokemon platinum giratina 10/127 2009",
-        "giratina 10/127 platinum holo english",
-        "giratina platinum #10 holo rare"
-      ],
-      "api_queries": [
-        "giratina 10/127 platinum holo english",
-        "epid:17043371439"
-      ],
-      "catalog": {"epids": ["17043371439"], "title": ["giratina"], "number": "10", "not": ["reverse"]},
-      "rotate_queries": true,
-      "max_queries": 3,
-      "_rotation_note": "Rotation on (2026-11-07, owner's request) with max_queries 3: the first two searches keep running every scan (the second feeds the asking reference or finds many listings the first misses); the rest, never run before, rotate through the third slot (+1 request per scan).",
-      "match_any": [["giratina", "10/127"], ["giratina", "platinum", "lv 63"]],
-      "_match_note": "2nd signature: Lv. 63 is this card (the Platinum 28/127 Giratina is Lv. 70), for titles like 'Giratina Lv. 63 Platinum Holo Rare 10 *P'.",
-      "exclude": ["german", "french", "italian", "spanish", "portuguese", "dutch", "deutsch", "espanol", "francais", "nederlands", "portugues", "italiano", "liga", "ligue"],
-      "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
-      "_language_note": "language 'english' + EU-language excludes: Platinum's 10/127 is shared across Western-language prints, so the markers scope to English while terse English listings are kept.",
       "language": "english",
       "min_price": null,
       "max_price": null
