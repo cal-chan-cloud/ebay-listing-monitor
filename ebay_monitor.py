@@ -2118,7 +2118,7 @@ def active_asking_reference(listings, watch, wanted, pct=25, min_listings=8, gra
             continue
         if x.get("currency") not in (None, "USD"):
             continue                                  # keep the reference single-currency
-        if not price_ok(x["price_low"], watch):
+        if not price_ok(x["price_low"], watch, x):
             continue                                  # respect the watch's price window
         if is_auction(x):
             continue
@@ -2748,8 +2748,22 @@ def load_config():
         return json.load(f)
 
 
-def price_ok(price_low, watch):
-    lo, hi = watch.get("min_price"), watch.get("max_price")
+def price_floor(watch, listing=None):
+    """From which price a listing counts as this watch's card: config "min_price", which keeps a cheap base card with
+    the same number out. A copy that says it's the dear printing may cost less: "min_price_named": {"price": 120,
+    "title": ["sp", "special", ...]} is the floor for one whose title has one of these (whole) words, or that eBay's
+    catalogue number identifies. Without a listing: the lowest price any copy may have."""
+    floor, named = watch.get("min_price"), watch.get("min_price_named")
+    if floor is None or not isinstance(named, dict) or named.get("price") is None or _bad_number(named["price"]):
+        return floor
+    if (listing is None or catalog_match(listing, watch)
+            or any(re.search(rf"\b{re.escape(str(t))}\b", listing["title"], re.IGNORECASE) for t in named.get("title") or ())):
+        return min(floor, named["price"])
+    return floor
+
+
+def price_ok(price_low, watch, listing=None):
+    lo, hi = price_floor(watch, listing), watch.get("max_price")
     if price_low is None:
         return True  # can't tell (e.g. auction range) -> don't filter out
     if lo is not None and price_low < lo:
@@ -2928,7 +2942,7 @@ def rule_token(rule):
 def band_floor(watch, rule):
     """From which price a price search looks: below it a "PSA 10" is another card, or none at all."""
     floor = watch.get("price_band_floor")
-    return float(floor if floor is not None else max(float(watch.get("min_price") or 0), 0.4 * rule["below"]))
+    return float(floor if floor is not None else max(float(price_floor(watch) or 0), 0.4 * rule["below"]))
 
 
 def target_task(search, wmap, every):
@@ -3488,6 +3502,8 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             + [MATCHER_VERSION]
             # (a string: _sig_marks takes a signature's first object for the marks)
             + (["catalog " + json.dumps(watch["catalog"], sort_keys=True, default=str)] if watch.get("catalog") else [])
+            + (["min_price_named " + json.dumps(watch["min_price_named"], sort_keys=True, default=str)]
+               if watch.get("min_price_named") else [])
             + ([sig_marks] if sig_marks else []),
             sort_keys=True, default=str)
         _flt_prev = meta_get(conn, flt_key)
@@ -3642,7 +3658,7 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                     gate_rej["title filters"] += 1
                     continue
             # A slab whose title gives no grade: item details are only read for one that passes the other gates.
-            ask = passes_language(lst["title"], lang_pref) and price_ok(lst["price_low"], watch)
+            ask = passes_language(lst["title"], lang_pref) and price_ok(lst["price_low"], watch, lst)
             grade, grade_from = listing_grade(lst, conn, ask=ask, save=not dry_run)
             if grade is None:
                 if ask:
@@ -3659,10 +3675,10 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             if not passes_language(lst["title"], lang_pref):
                 gate_rej["language"] += 1
                 continue
-            if not price_ok(lst["price_low"], watch):
+            if not price_ok(lst["price_low"], watch, lst):
                 # A listing already stored at an in-window price is a known-good copy of
                 # the card: let a markdown to >= half the floor through as a price drop.
-                lo = watch.get("min_price")
+                lo = price_floor(watch, lst)
                 prev = seen_prices.get(lst["item_id"], (None,))[0]
                 p = lst["price_low"]
                 if not (lo is not None and prev is not None and prev >= lo
@@ -4532,7 +4548,7 @@ _WATCH_KEYS = {"name", "query", "queries", "require", "match_any", "exclude", "g
                "allow_auctions", "allowed_regions", "allow_unknown_region", "all_regions",
                "price_drop_pct", "price_drop_min", "below_market_pct", "below_market_floor",
                "below_ask_pct", "reference_override", "rotate_queries", "max_queries", "exclude_played",
-               "price_band_query", "price_band_floor", "api_queries", "catalog", "market"}
+               "price_band_query", "price_band_floor", "api_queries", "catalog", "market", "min_price_named"}
 _WATCH_LANGS = {"english", "any", "japanese", "chinese", "korean"}
 # Numeric settings: a string here ("500", "5%") raises mid-scan.
 _NUMERIC_KEYS = ("min_price", "max_price", "price_drop_pct", "price_drop_min", "below_market_pct",
@@ -4607,6 +4623,13 @@ def _validate_watch(w, tag, valid_grades, warnings):
     if _bad_number(w.get("price_band_floor")):
         warnings.append(f"{tag}: 'price_band_floor'={w.get('price_band_floor')!r} must be a number "
                         "(the watch gets no price band)")
+    named = w.get("min_price_named")
+    if named is not None and (not isinstance(named, dict) or named.get("price") is None or _bad_number(named["price"])
+                              or not isinstance(named.get("title"), list) or not named["title"]
+                              or any(not isinstance(t, str) or not t.strip() for t in named["title"])
+                              or w.get("min_price") is None):
+        warnings.append(f"{tag}: 'min_price_named' must be {{\"price\": n, \"title\": [words]}} next to a 'min_price' "
+                        "(a copy whose title has one of the words may cost less than 'min_price')")
     if not (w.get("queries") or w.get("query")):
         warnings.append(f"{tag}: no 'queries'/'query' to search")
     if not w.get("require") and not w.get("match_any"):
@@ -4653,7 +4676,7 @@ def _validate_watch(w, tag, valid_grades, warnings):
                 if not r.get("mention"):
                     warnings.append(f"{rt}: no 'mention' — will alert without an @ping")
                 try:
-                    lo = w.get("min_price")
+                    lo = price_floor(w)
                     thr = float(r.get(key))
                     if lo is not None and (thr < float(lo) or (key == "below" and thr <= float(lo))):
                         warnings.append(f"{rt}: {key}={r.get(key)} {'<' if key == 'at_or_below' else '<='} "

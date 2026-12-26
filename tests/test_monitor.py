@@ -1896,6 +1896,40 @@ ok("markdown below the floor alerts as a drop", [(x[0], x[1]) for x in _r] == [(
 ok("a NEW listing below the floor is still filtered",
    _scan(_mcfg, _mc, {"ST26": [_ML(250), L("s2", "$200.00", 200.0, title="Luffy ST26-005 SP English")]}) == [])
 
+print("== a lower floor for copies that say they're the dear printing (min_price_named, 2026-12-25) ==")
+_nw = {"name": "NAMED", "require": ["st26-005"], "grades": ["ungraded", "psa10"], "language": "english", "min_price": 300,
+       "min_price_named": {"price": 120, "title": ["sp", "kami", "op15"]},
+       "catalog": {"epids": ["77"], "title": ["luffy"], "number": "5"}}
+_NL = lambda i, p, t, **k: {**L(i, f"${p:.2f}", float(p), title=t), **k}
+check("the lower floor is for a title with one of the words, whole, or the card's own catalogue number",
+      [m.price_floor(_nw, _NL("x", 1, t, **k)) for t, k in (
+          ("Monkey D. Luffy (SP) ST26-005 Foil", {}), ("Luffy ST26-005 Adventure on Kami\u2019s Island", {}),
+          ("Luffy ST26-005 OP15-EB04 Foil", {}), ("Monkey D. Luffy ST26-005 PSA 10", {"epid": "77"}),
+          ("Luffy ST26-005 Starter Deck PSA 10", {}), ("Luffy ST26-005 SPARKLING clean", {}),
+          ("Monkey D. Luffy ST26-005 PSA 10", {"epid": "78"}))], [120, 120, 120, 120, 300, 300, 300])
+check("without a listing: the lowest price any copy may have; a watch without the setting keeps its one floor",
+      (m.price_floor(_nw), m.price_floor({"min_price": 300}), m.price_floor({}),
+       m.band_floor(_nw, {"below": 200}), m.band_floor(_nw, {"below": 500}), m.band_floor({"min_price": 300}, {"below": 500})),
+      (120, 300, None, 120.0, 200.0, 300.0))
+_nc = _db("named")
+_decoy(_nc, "NAMED")
+_nup = [_NL("sp0", 400, "Luffy ST26-005 SP Foil"), _NL("sp1", 260, "Luffy ST26-005 SP English"),
+        _NL("base1", 180, "Luffy ST26-005 Starter Deck PSA 10")]
+_scan(_cfg({k: v for k, v in _nw.items() if k != "min_price_named"}), _nc, {"NAMED": _nup})
+ok("turning the setting on records the copies already up without a ping", _scan(_cfg(_nw), _nc, {"NAMED": _nup}) == [])
+_r = _scan(_cfg(_nw), _nc, {"NAMED": _nup + [
+    _NL("sp2", 250, "Monkey D. Luffy ST26-005 SP OP15 English"), _NL("base2", 150, "SIGNED Monkey.D.Luffy (ST26-005) Starter Deck"),
+    _NL("base3", 149, "Monkey.D.Luffy ST26-005 PURPLE/BLACK SR PSA 10"), _NL("sp3", 110, "Luffy ST26-005 SP English")]})
+check("a new SP copy under min_price pings; a signed or graded base card, and anything under the lower floor, don't",
+      [(x[0], x[1]) for x in _r], [("new", "sp2")])
+check("a price cut of an SP copy already up pings, also to just under the lower floor",
+      [(x[0], x[1]) for x in _scan(_cfg(_nw), _nc, {"NAMED": [_nup[0], _NL("sp1", 200, "Luffy ST26-005 SP English"), _nup[2],
+                                                              _NL("sp2", 100, "Monkey D. Luffy ST26-005 SP OP15 English")]})],
+      [("drop", "sp1"), ("drop", "sp2")])
+check("base cards don't pull the asking price down",
+      _REAL["active_asking_reference"]([_NL(f"b{i}", 150, "Luffy ST26-005 Starter Deck PSA 10") for i in range(9)]
+                                       + [_NL(f"s{i}", 280, "Luffy ST26-005 SP PSA 10") for i in range(9)], _nw, {"psa10"}), {"psa10": 280.0})
+
 print("== asking reference uses only the alertable region; played copies aren't deals ==")
 m.active_asking_reference = _REAL["active_asking_reference"]
 _rc = _db("region")
@@ -2018,6 +2052,13 @@ ok("string min_price warned", "must be a number" in _vc(min_price="500"))
 ok("exclude that kills the require warned", "contains an exclude term" in _vc(require=["dark dragonair"], exclude=["dark"]))
 ok("price target under min_price warned",
    "can never fire" in _vc(min_price=500, price_alerts=[{"grade": "ungraded", "below": 400, "mention": "1"}]))
+_nmd = {"price": 120, "title": ["sp"]}
+ok("a malformed min_price_named is warned about", all("'min_price_named' must be" in _vc(**k) for k in (
+    {"min_price": 300, "min_price_named": 120}, {"min_price": 300, "min_price_named": {"price": "120", "title": ["sp"]}},
+    {"min_price": 300, "min_price_named": {"price": 120}}, {"min_price": 300, "min_price_named": {"price": 120, "title": "sp"}},
+    {"min_price_named": _nmd})))
+check("...a good one isn't, and a target between the two floors can fire",
+      _vc(min_price=300, min_price_named=_nmd, price_alerts=[{"grade": "ungraded", "below": 200, "mention": "1"}]), "")
 ok("missing name warned", any("missing 'name'" in w for w in m.validate_config(
     {"watches": [{"queries": ["q"], "require": ["x"], "grades": ["ungraded"]}]})))
 ok("bad top-level number warned", any("top-level" in w for w in m.validate_config(

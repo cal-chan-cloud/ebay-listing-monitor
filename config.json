@@ -58,7 +58,7 @@
     {
       "name": "Luffy ST26-005 SP",
       "market": {"tcgplayer": "68/24637/685194", "printings": {"Foil": "019d98ca-bcab-7805-9a0f-7a456194dc67"}},
-      "_typical_price": "asking ~$600 raw / ~$900 PSA 10 (2026-09)",
+      "_typical_price": "asking $210-400 raw, SP slabs from $320 (2026-12)",
       "queries": [
         "luffy st26-005 sp",
         "luffy st26-005 adventure island",
@@ -75,8 +75,9 @@
       "require": ["st26-005"],
       "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
       "language": "english",
-      "_min_price_note": "ST26-005 covers both the cheap base card and the SP. Observed: base raws $2-30 and base PSA 10 slabs $120-270; genuine SP raws start at $396 and SP PSA 10s at $1,100. 300 drops both junk clusters without excluding any real SP listing.",
+      "_min_price_note": "ST26-005 covers both the cheap base card and the SP. Seen 2026-12-25: base raws $2-50, base PSA 10 / CGC 10 slabs $45-180, signed base cards $110-170; SP raws from $210, SP slabs from $320. A copy that says it is the SP (one of these words in its title, or eBay's catalogue number for the SP) counts from $120 (owner's request, 2026-12-25; it was $300), any other from $300. Of 97 SP copies 95 have one of the words; of 162 base cards 4, all under $20.",
       "min_price": 300,
+      "min_price_named": {"price": 120, "title": ["sp", "special", "kami", "kamis", "op15", "op-15", "op 15", "eb04", "eb-04", "eb 04", "alt art", "alternate art"]},
       "max_price": null
     },
     {

@@ -22,7 +22,7 @@ The monitor is TCG-agnostic (grade detection, currency, and matching all work fo
 card game). Currently watching (English unless noted; grades: ungraded / PSA 10 / BGS 10 / BGS 9.5 / CGC 10):
 
 **One Piece:**
-- **Luffy ST26-005 SP** — SP only (min_price filters out the cheap base card)
+- **Luffy ST26-005 SP** — SP only: a copy that says it's the SP counts from $120, any other from $300 (the cheap base card has the same number, and its slabs and signed copies ask up to $180)
 - **Luffy ST10-006 One Piece Day Dallas Promo** — the 2025 Dallas event exclusive (not the starter-deck ST10-006)
 
 **Pokémon** (`language: any` — see note):
@@ -430,6 +430,9 @@ Add entries to the `watches` array in `config.json`:
   added in `classify_grade()` — e.g. `psa9`, `sgc10`.)
 - `language` — `english` (default), `japanese`, `chinese`, `korean`, or `any`.
 - `min_price` / `max_price` — optional numeric filters (use `null` to disable).
+- `min_price_named` — `{"price": 120, "title": ["sp", "special"]}`: a lower `min_price` for
+  copies that say they're the dear printing (one of these words in the title, or the
+  card's own `catalog` number), for a card number shared with a cheap base card.
 - `allow_auctions` — set `true` to include auction listings for this watch
   (default: auctions excluded). Global default: `include_auctions` (top level).
 - `allow_lots` — set `true` to include multi-card lots for this watch.
