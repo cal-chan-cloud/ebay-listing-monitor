@@ -49,7 +49,7 @@
      "api_query": "(giratina,mew,mewtwo,rayquaza,luffy,st26,celebi,deoxys,gengar)",
      "watches": ["Giratina V Alt Art 186/196 (Lost Origin)", "Mew ex 232/091 SIR (Paldean Fates)", "Mewtwo & Mew GX SM191 TAG TEAM (Black Star Promo)", "Rayquaza VMAX Alt Art 218/203 (Evolving Skies)", "Rayquaza V Alt Art 194/203 (Evolving Skies)", "Rayquaza EX 123/124 Full Art (Dragons Exalted)", "Rayquaza 3/17 Holo (POP Series 1)", "Rayquaza 144/BW-P — Nobunaga's Ambition Promo (Japanese, 2012)", "Luffy ST26-005 SP", "Luffy ST10-006 One Piece Day Dallas Promo", "Tree of Beginning's Mew — 10th Movie Commemoration Set (Japanese, 2007)", "Timeless Celebi — 10th Movie Commemoration Set (Japanese, 2007)", "Visitor Deoxys — 10th Movie Commemoration Set (Japanese, 2007)", "Mega Rayquaza ex 138/103 SIR (Delta Reign)", "Mega Gengar ex 284/217 SIR (Ascended Heroes)"]},
     {"query": "(squirtle,wartortle,growlithe,arcanine,gyarados,dragonair,ninetales,ninetails,articuno,tyranitar)",
-     "watches": ["Squirtle 007/018 McDonald's Promo (Japanese, 2002 e-Series)", "Squirtle No.007 — 1999 Japanese Squirtle Deck / Intro Pack (Japanese)", "Wartortle No.008 — 1999 Japanese Squirtle Deck / Intro Pack (Japanese)", "Growlithe #058 Vending Series 3 (Japanese, 1998)", "Light Arcanine No.059 — Neo Destiny (Japanese, 2001)", "Shining Gyarados 65/64 — Neo Revelation Secret Rare (English, 2001)", "Dark Dragonair 38/110 Reverse Holo — Legendary Collection (English, 2002)", "Morty's Ninetales 020/141 — Pokemon VS (Japanese, 2001)", "Articuno Holo #144 — 1998 Japanese Red/Green Quick Starter Gift Set", "Tyranitar V 155/163 Alt Full Art (Battle Styles)", "Light Arcanine 12/105 — Neo Destiny Holo Rare (English, 2002)"]},
+     "watches": ["Squirtle 007/018 McDonald's Promo (Japanese, 2002 e-Series)", "Wartortle No.008 — 1999 Japanese Squirtle Deck / Intro Pack (Japanese)", "Growlithe #058 Vending Series 3 (Japanese, 1998)", "Light Arcanine No.059 — Neo Destiny (Japanese, 2001)", "Shining Gyarados 65/64 — Neo Revelation Secret Rare (English, 2001)", "Dark Dragonair 38/110 Reverse Holo — Legendary Collection (English, 2002)", "Morty's Ninetales 020/141 — Pokemon VS (Japanese, 2001)", "Articuno Holo #144 — 1998 Japanese Red/Green Quick Starter Gift Set", "Tyranitar V 155/163 Alt Full Art (Battle Styles)", "Light Arcanine 12/105 — Neo Destiny Holo Rare (English, 2002)"]},
     {"query": "(houndoom,slowking,azumarill,piplup,psyduck,wailord,espeon,lugia,umbreon,latias)",
      "api_query": "(houndoom,slowking,azumarill,piplup,psyduck,wailord,espeon,lugia,umbreon,latias,latios,jirachi)",
      "watches": ["Houndoom H11/H32 — Aquapolis Holo Rare (English, 2003)", "Slowking H22/H32 — Aquapolis Holo Rare (English, 2003)", "Azumarill H4/H32 — Aquapolis Holo Rare (English, 2003)", "Blastoise & Piplup GX 215/236 Alt Full Art (Cosmic Eclipse)", "Slowpoke & Psyduck GX 218/236 Alt Full Art (Unified Minds)", "Magikarp & Wailord GX 161/181 Alt Full Art (Team Up)", "Espeon No.196 Crossing the Ruins (JP Neo Discovery) Holo", "Espeon 1/75 Neo Discovery Holo Rare (English)", "Lugia 9/111 Neo Genesis Holo Rare (English)", "Lugia ex 031/PLAY — 4th Season Players Club Promo (Japanese, 2006)", "Karen's Umbreon 091/141 (Pokemon VS, JP)", "Umbreon H29/H32 — Aquapolis Holo Rare (English, 2003)", "Espeon & Deoxys GX SM240 TAG TEAM (Black Star Promo)", "Explosive Birth Lugia — 10th Movie Commemoration Set (Japanese, 2007)", "Alto Mare's Latias — 10th Movie Commemoration Set (Japanese, 2007)", "Alto Mare's Latios — 10th Movie Commemoration Set (Japanese, 2007)", "Seven Nights Jirachi — 10th Movie Commemoration Set (Japanese, 2007)", "Lugia 237/SM-P — GX Starter Deck Campaign Promo (Japanese, 2018)"]}
@@ -736,41 +736,10 @@
       "max_price": null
     },
     {
-      "name": "Squirtle No.007 — 1999 Japanese Squirtle Deck / Intro Pack (Japanese)",
-      "market": {"tcgplayer": "85/24169/614665", "printings": {"Normal": "019c9b8b-2705-766f-a9f4-f3ccf0f735c2"}},
-      "_typical_price": "asking ~$97 raw (2026-09)",
-      "_note": "Pokemon, Japanese (1999 Intro Pack 'Squirtle Deck' / Zenigame deck — the Squirtle half; often titled 'VHS Intro Pack', it shipped with an instructional VHS). The deck holds FOUR different Squirtle cards (deck positions #16/#18/#37/#40, all printed 'No.007', different reprint artwork) — this watch tracks ALL of them (per the user's all-variants choice). Identity: 'squirtle' + set gate ['squirtle deck','intro pack','intro deck','vhs'] + dex ['007','no007']. Why NOT the deck position: 'squirtle' is the SET name (on every card in the deck), and bare positions 16/18/37/40 collide with stray digits (a live 'Fire Energy ... POP 18' leaked in) — so the reliable anchor is 'No.007' (printed on all 4 Squirtle, present in ~every real title), not the position. exclude ['wartortle','blastoise','venusaur'] drops same-deck siblings and is MANDATORY for cross-watch (norm 'squirtledeck' contains 'squirtle', so a Wartortle listing would otherwise satisfy the 'squirtle' clause). Mutually exclusive with the McDonald's 007/018 watch (Intro-Pack 'No.007' norms to '007'/'00718', never the contiguous '007018') and Expedition 132/165. Designed via 7-agent workflow (all-variants scope), verified offline FN=0/FP=0 (Fire-Energy leak closed) and live-scraped (180 distinct -> 28 accepted, all genuine deck Squirtle #16/#18/#40, 0 sibling leak, 0 recall miss). Vintage PSA 8/9 -> other_graded (raw + top grades only). Edge: a rare listing printing only a position number and NOT 'No.007' would be missed.",
-      "queries": [
-        "squirtle no.007 intro pack squirtle deck japanese",
-        "1999 pokemon japanese squirtle deck squirtle 007",
-        "squirtle deck vhs intro pack squirtle 1999",
-        "ゼニガメ イントロパック 007 squirtle deck"
-      ],
-      "api_queries": [
-        "epid:13074560649",
-        "epid:4074569569",
-        "epid:27074571390",
-        "epid:15074570167"
-      ],
-      "rotate_queries": true,
-      "_rotation_note": "Rotation on (2026-11-07, owner's request): the first search runs every scan; the rest, some never run before, take turns in the second slot (no extra requests). The asking reference comes from the first search alone (same values in the 2026-11-07 corpus).",
-      "match_any": [
-        ["squirtle", ["squirtle deck", "intro pack", "intro deck", "intro squirtle", "vhs"], ["007", "no007"]],
-        ["squirtle", ["squirtle deck", "intro pack", "intro deck", "intro squirtle", "vhs"], ["16", "18", "37", "40"]]
-      ],
-      "exclude": ["wartortle", "blastoise", "venusaur", "growlithe", "spearow", "poliwag", "magmar", "diglett", "machop", "jigglypuff", "arcanine", "energy"],
-      "_match_note": "Since the note above was written, a 2nd signature keys on the deck POSITION (16/18/37/40) after all: most titles name a position, not No.007 (17 of 26 alerts on 2026-10-18 matched only through it). The stray-digit risk the note describes is held off by the set clause plus the sibling/'energy' excludes. 'intro squirtle' covers 'Squirtle 37 Intro (Squirtle)' / 'Japan Intro Squirtle #37'.",
-      "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
-      "_language_note": "language 'any': Japan-only Intro Pack card (no English print); _norm strips CJK so matching rides on the Latin tokens (squirtle / squirtle deck / intro pack / 007) sellers include, and 'any' keeps terse listings a 'japanese' filter would drop.",
-      "language": "any",
-      "min_price": null,
-      "max_price": null
-    },
-    {
       "name": "Wartortle No.008 — 1999 Japanese Squirtle Deck / Intro Pack (Japanese)",
       "market": {"tcgplayer": "85/24169/614669", "printings": {"Normal": "019c9b8e-28a2-72e9-900e-7ef8edcfef26"}},
       "_typical_price": "asking ~$90 raw (2026-09)",
-      "_note": "Pokemon, Japanese (1999 Intro Pack 'Squirtle Deck' / VHS promo — the Squirtle half). Two Wartortle variants exist (deck positions #3 and #10, both 'No.008') — this watch tracks BOTH (per the user's all-variants choice). Identity: 'wartortle' (NOT the set name, so it appears only on the Wartortle card) + set gate ['squirtle deck','intro pack','intro deck','vhs']. No number needed — wartortle + the deck gate is unique. exclude ['007'] drops the 2-card 'Squirtle 007 + Wartortle 008' combo listings so they fire NEITHER this nor the Deck-Squirtle watch. Separates from the Base Set / Expansion Pack / Team Rocket Wartortle (also No.008, but they never say 'Squirtle Deck'/'Intro Pack'/'VHS'). Verified offline FN=0/FP=0 and live-scraped (147 distinct -> 38 accepted, all genuine deck Wartortle #3/#10; the Squirtle+Wartortle combo correctly dropped). Vintage PSA 8/9 -> other_graded (raw + top grades only). Documented residual: a listing abbreviating 'Squirtle Deck' to bare 'Squirtle' (e.g. 'Squirtle #3 Wartortle') fails the set gate (~1/24 of titles; adding bare 'squirtle' would over-match every Squirtle-mentioning Wartortle).",
+      "_note": "Pokemon, Japanese (1999 Intro Pack 'Squirtle Deck' / VHS promo — the Squirtle half). Two Wartortle variants exist (deck positions #3 and #10, both 'No.008') — this watch tracks BOTH (per the user's all-variants choice). Identity: 'wartortle' (NOT the set name, so it appears only on the Wartortle card) + set gate ['squirtle deck','intro pack','intro deck','vhs']. No number needed — wartortle + the deck gate is unique. exclude ['007'] drops the 2-card 'Squirtle 007 + Wartortle 008' combo listings (the deck's Squirtle No.007 had a watch of its own until 2026-12-26). Separates from the Base Set / Expansion Pack / Team Rocket Wartortle (also No.008, but they never say 'Squirtle Deck'/'Intro Pack'/'VHS'). Verified offline FN=0/FP=0 and live-scraped (147 distinct -> 38 accepted, all genuine deck Wartortle #3/#10; the Squirtle+Wartortle combo correctly dropped). Vintage PSA 8/9 -> other_graded (raw + top grades only). Documented residual: a listing abbreviating 'Squirtle Deck' to bare 'Squirtle' (e.g. 'Squirtle #3 Wartortle') fails the set gate (~1/24 of titles; adding bare 'squirtle' would over-match every Squirtle-mentioning Wartortle).",
       "queries": [
         "wartortle no.008 squirtle deck intro pack japanese",
         "1999 pokemon japanese squirtle deck wartortle",
