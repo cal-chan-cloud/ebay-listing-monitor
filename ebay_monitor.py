@@ -36,6 +36,8 @@ import requests
 from bs4 import BeautifulSoup
 from requests.adapters import HTTPAdapter
 
+import market
+
 try:
     from urllib3.util.retry import Retry
 except Exception:  # very old urllib3 layout
@@ -515,8 +517,11 @@ DEFAULT_EXCLUDE = ["proxy", "orica", "oricard", "custommade", "handmade", "metal
                    # fakes that say so (2026-11-07 review): a "$15 ... PSA 10 Replica Slab" or a
                    # "Fan Made ... Custom Slab" fired PSA 10 targets. Not bare "custom": "No Customs Fees".
                    "replica", "fan made", "fanmade", "custom slab", "custom label"]
-# 'plush' must be a whole word: as a normalized substring it hits "plus hard case".
-_PLUSH_RE = re.compile(r"\bplush(?:y|ies?)?\b", re.IGNORECASE)
+# Whole words only: as a normalized substring 'plush' hits "plus hard case". Coins since 2026-12-25 (a "Lugia ... Metal
+# Flip Coin Neo Genesis" pinged as the card; a "coin error" is a real misprint), a sticker from a Sticker Collection
+# box is a real card, and "gold metal" is a novelty copy.
+_MERCH_RE = re.compile(r"\b(?:plush(?:y|ies?)?|coins?(?!\s+error)|stickers?(?!\s+collection)|poster\s+print|"
+                       r"gold\s+metal|metal\s+gold)\b", re.IGNORECASE)
 
 
 @functools.lru_cache(maxsize=65536)
@@ -651,7 +656,7 @@ def matches_filters(title: str, require, exclude, match_any=None) -> bool:
     for t in _DEFAULT_EXCLUDE_NORM:
         if t in nt:
             return False
-    if _PLUSH_RE.search(title or ""):
+    if _MERCH_RE.search(title or ""):
         return False
     # Per-watch excludes judge the title without negated language words: "English NOT German"
     # is not a German print, but a 'german' exclude used to drop it.
@@ -673,6 +678,18 @@ def matches_filters(title: str, require, exclude, match_any=None) -> bool:
 # The numbers a title gives as a card's own: "218/203", "#218", "SM191", "003/017" (never a cert number).
 _OWN_NUM_RE = re.compile(r"(?<![\d.$,])(\d{1,3})\s*/\s*\d{2,3}(?!\d)|#\s*(?:sm\s*)?0*(\d{1,3})(?![\d.,]\d|\d)|\bsm\s?-?(\d{2,3})\b",
                          re.IGNORECASE)
+
+
+_SET_NUM_RE = re.compile(r"(?<![\d.$,/])(\d{1,3})\s?/\s?(\d{2,3})(?![\d/])")
+
+
+def names_other_card(title, watch) -> bool:
+    """Does the title give a card number, but not this card's? "Lugia 20/64 Neo Genesis" has every word the Lugia 9/111 is
+    recognised by. (Only for a watch with a "catalog" "number"; "9/10" is a rating, so the set must have 15 or more.)"""
+    cat = watch.get("catalog")
+    own = str(cat.get("number") or "") if isinstance(cat, dict) else ""
+    numbers = {int(a) for a, b in _SET_NUM_RE.findall(_NEG_ID_RE.sub(" ", title or "")) if int(b) >= 15}
+    return bool(own.isdigit() and numbers and int(own) not in numbers)
 
 
 def catalog_match(listing, watch) -> bool:
@@ -1499,8 +1516,27 @@ def api_search_params(query, worldwide=False, params=None):
             "sort": "price" if p.get("_sop") == "15" else "newlyListed"}
 
 
+# What merchandise with a card's name on it is filed under. A listing that is also in a category for cards stays, and so
+# does one in any other category: sellers misfile real cards, and a missed card is worse than a ping too many.
+_CARD_CATEGORIES = {"183454", "183455", "183459", "183050", "183051", "261328"}
+_NOT_CARDS = {
+    "183460",       # CCG Supplies & Accessories: coins, sleeves, binders, deck boxes
+    "183436", "183056",             # storage and display supplies, non-sport card supplies
+    "262344",       # non-sport stickers
+    "550", "11700", "11450",        # art, home & garden, clothing
+    "246", "436", "183446", "263076"}               # action figures, stuffed animals, building toys, collectible figures
+
+
+def is_merchandise(it) -> bool:
+    """Does eBay file this ItemSummary as something else than a trading card?"""
+    filed = {str(c.get("categoryId")) for c in it.get("categories") or ()} | set(map(str, it.get("leafCategoryIds") or ()))
+    return bool(filed & _NOT_CARDS) and not filed & _CARD_CATEGORIES
+
+
 def _api_listing(it, domain):
     """One ItemSummary as the dict the website parser returns, or None if it can't be used."""
+    if is_merchandise(it):
+        return None
     parts = str(it.get("itemId") or "").split("|")       # "v1|<listing number>|<variation>"
     item_id = str(it.get("legacyItemId") or (parts[1] if len(parts) > 1 else ""))
     title = clean_title(html.unescape(it.get("title") or ""))
@@ -1647,8 +1683,8 @@ def _details_grade(details):
 
 def api_details(lst):
     """What eBay's search leaves out about one listing (one call) -> {"grade": bucket or None, "name": "PSA 10",
-    "cert": certification number, "number": card number, "price": in USD, "gone": sold or ended}, or None if it
-    couldn't be read just now. Sellers type grade and numbers in themselves: usually right, not proof. Price and
+    "cert": certification number, "number": card number, "price": in USD, "condition": an ungraded card's, "gone": sold
+    or ended}, or None if it couldn't be read just now. Sellers type grade and numbers in themselves: usually right, not proof. Price and
     stock are ahead of the search, which takes minutes to learn of a change (and new listings are in stock: 24 of 24)."""
     if (not api_enabled() or ebay_blocked() or api_calls_left() < API_DETAILS_RESERVE
             or time.monotonic() < API["details_from"]):
@@ -1667,18 +1703,20 @@ def _read_details(lst):
         _api_spend()
         r = _api_get(API_ITEM_URL + quote(lst.get("api_id") or f"v1|{lst['item_id']}|0", safe=""), {}, timeout=15)
         if r.status_code == 404:
-            return {"grade": None, "name": "", "cert": None, "number": None, "price": None, "gone": True}
+            return {"grade": None, "name": "", "cert": None, "number": None, "price": None, "condition": None, "gone": True}
         if r.status_code != 200:
             return None
         d = r.json()
         grade, name = _details_grade(d)
-        cert = next((str(((c.get("values") or [{}])[0] or {}).get("content") or "").strip()
-                     for c in d.get("conditionDescriptors") or () if c.get("name") == "Certification Number"), "")
+        said = {c.get("name"): str(((c.get("values") or [{}])[0] or {}).get("content") or "").strip()
+                for c in d.get("conditionDescriptors") or ()}
+        cert = said.get("Certification Number") or ""
         stock = [a.get("estimatedAvailabilityStatus") for a in d.get("estimatedAvailabilities") or ()]
         number = next((str(a.get("value") or "").strip() for a in d.get("localizedAspects") or () if a.get("name") == "Card Number"), "")
         price = d.get("price") or {}
         return {"grade": grade, "name": name, "gone": bool(stock) and all(s == "OUT_OF_STOCK" for s in stock),
                 "price": float(price["value"]) if price.get("currency") == "USD" and price.get("value") else None,
+                "condition": said.get("Card Condition") or None,
                 "cert": cert if re.fullmatch(r"[A-Za-z0-9-]{4,20}", cert) else None,
                 "number": number if re.fullmatch(r"[\w #/.-]{1,20}", number) else None}
     except (_ApiRefused, requests.RequestException, ValueError, KeyError, TypeError, AttributeError) as e:
@@ -2086,7 +2124,8 @@ def active_asking_reference(listings, watch, wanted, pct=25, min_listings=8, gra
             continue
         if (is_lot(x["title"]) or is_bulk_or_sealed(x["title"])) and not allow_lots:
             continue
-        if not matches_filters(x["title"], require, exclude, match_any) and not catalog_match(x, watch):
+        if (names_other_card(x["title"], watch)
+                or not matches_filters(x["title"], require, exclude, match_any) and not catalog_match(x, watch)):
             continue
         if not passes_language(x["title"], lang):
             continue
@@ -2538,14 +2577,13 @@ def send_discord(webhook_url, watch_name, listing, grade,
     Best Offer, how long ago it was listed. A price-target hit always uses the 🔔 format,
     whether the listing is new or was cut under the target."""
     label = GRADE_LABELS.get(grade, grade)
-    # Be explicit about what the comparison is against: real recent sales, a manually
-    # set reference, or just what comparable listings are currently ASKING (weakest).
-    if market_kind == "sold":
-        ref_word, ref_field = "market", "Market (recent sold)"
-    elif market_kind == "manual":
-        ref_word, ref_field = "reference", "Reference (set)"
-    else:
-        ref_word, ref_field = "asking", "Asking p25 (active)"
+    # Be explicit about what the comparison is against: a market price (whose, and of copies in which condition:
+    # "_ref_note"), a manually set reference, or just what comparable listings are currently ASKING (weakest).
+    ref_word, ref_field, ref_note = {
+        "tcgplayer": ("market", "TCGplayer market price", listing.get("_ref_note")),
+        "sold": ("market", "eBay recent sales", listing.get("_ref_note")),
+        "manual": ("reference", "Reference (set)", None),
+    }.get(market_kind, ("asking", "Asking prices (no sales data)", "three in four sellers ask more"))
     emoji = GRADE_EMOJI.get(grade, "•")
     company = GRADE_COMPANY.get(grade, "—")
     price = listing.get("price_str") or "N/A"
@@ -2562,8 +2600,7 @@ def send_discord(webhook_url, watch_name, listing, grade,
                  and (datetime.now(timezone.utc) - listed_at).total_seconds() > STALE_LISTING_HOURS * 3600)
     target = alert_threshold is not None and event in ("new", "price_alert")
 
-    # Price comparison (market_price is this listing's grade reference — a recent-sold
-    # median when available, otherwise a low percentile of active asking prices).
+    # Price comparison (market_price: see _reference in scan_once).
     vs_pct = round((cur_low - market_price) / market_price * 100) if (market_price and cur_low is not None) else None
     # The "below" badge/styling must reflect the caller's actual deal decision (which
     # honors below_floor + below_ask_pct), not a naive cur < reference — otherwise a
@@ -2661,6 +2698,8 @@ def send_discord(webhook_url, watch_name, listing, grade,
     cond = _TITLE_CONDITION.search(listing.get("title") or "") if grade == "ungraded" else None
     if cond:
         fields.append({"name": "Condition (title)", "value": cond.group(0)[:40], "inline": True})
+    elif listing.get("_condition"):         # as the seller entered it in eBay's item details
+        fields.append({"name": "Condition", "value": listing["_condition"].replace("_", " ").capitalize(), "inline": True})
     if listing.get("location") and canon_region(listing["location"]) != "US":
         fields.append({"name": "Location", "value": f"📍 {listing['location'][:78]}", "inline": True})
     if score is not None:
@@ -2668,7 +2707,8 @@ def send_discord(webhook_url, watch_name, listing, grade,
     if listed_at:   # Discord renders <t:..:R> as "3 minutes ago" in the reader's own time
         fields.append({"name": "Listed", "value": f"<t:{int(listed_at.timestamp())}:R>", "inline": True})
     if market_price:
-        mv = f"${market_price:,.0f}" + (f"  ({vs_pct:+d}%)" if vs_pct is not None else "")
+        mv = (f"${market_price:,.0f}" + (f"  ({vs_pct:+d}%)" if vs_pct is not None else "")
+              + (f"\n{ref_note[:200]}" if ref_note else ""))
         fields.append({"name": ref_field, "value": mv, "inline": True})
 
     embed = {
@@ -2751,16 +2791,6 @@ def parse_price_alerts(watch):
 def under_target(rule, price):
     """Is `price` under the rule's threshold: strictly below it, or at it for an at_or_below rule?"""
     return price is not None and (price <= rule["below"] if rule.get("inclusive") else price < rule["below"])
-
-
-def _pinged_new_within(conn, watch, item_id, seconds):
-    """Was this listing announced as NEW (pings table) within the last `seconds`?"""
-    cutoff = (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat(timespec="seconds")
-    try:
-        return conn.execute("SELECT 1 FROM pings WHERE watch=? AND item_id=? AND kind IN ('new', 'target_new') "
-                            "AND ts >= ? LIMIT 1", (watch, item_id, cutoff)).fetchone() is not None
-    except sqlite3.Error:
-        return False
 
 
 def price_alert_sig(rules):
@@ -3101,6 +3131,31 @@ def announce_block(conn, cfg, webhook):
     meta_set(conn, "block_notice", kind)
 
 
+def _refresh_market(conn, watches, webhook, save=True):
+    """Load the market prices if they are due (see market.py). seen.db gets no price of TCG Price Lookup's, only where
+    the prices come from ("market_status"); if it refuses the key, one silent notice."""
+    said = market.refresh(watches, load=lambda k: meta_get(conn, k),
+                          save=lambda k, v: meta_set(conn, k, v) if save else None)
+    if not said:
+        return
+    print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {said}")
+    if not save:
+        return
+    meta_set(conn, "market_status", json.dumps({"source": market.STATE["source"], "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                                "cards": sum(1 for c in market.CARDS.values() if c)}))
+    refused = "1" if market.STATE["refused"] else ""
+    if refused and meta_get(conn, "market_refused") != "1" and webhook and not webhook.startswith("PASTE_"):
+        try:
+            send_simple_discord(webhook, "ℹ️ Market prices", "TCG Price Lookup refuses the monitor's key. Until it works again, "
+                                "ungraded cards are compared with TCGplayer's price from tcgcsv.com, whatever their condition, and "
+                                "graded cards with what other sellers ask.", 0xF39C12, silent=True)
+        except Exception as e:
+            print(f"market price notice error: {e}", file=sys.stderr)
+            return
+    if refused != (meta_get(conn, "market_refused") or ""):
+        meta_set(conn, "market_refused", refused)
+
+
 def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, full_scan=True,
               tasks_only=False):
     # Prefer the env var (used by the cloud/GitHub Actions deploy so the webhook
@@ -3114,14 +3169,13 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
     # below the last-recorded price (per-watch overridable).
     cfg_drop_pct = float(cfg.get("price_drop_pct", 5))
     cfg_drop_min = float(cfg.get("price_drop_min", 1))
-    # An ungraded listing is a "below market" deal when its price is at least this
-    # % below the recent-sold market price, but NOT below `below_market_floor` x
-    # market (those are damaged/base/mislabeled junk, not real deals).
+    # A listing is a "below market" deal when its price is at least this % below its market price (see
+    # market.py), but NOT below `below_market_floor` x market (those are damaged/base/mislabeled junk).
     cfg_below_pct = float(cfg.get("below_market_pct", 5))
     cfg_below_floor = float(cfg.get("below_market_floor", 0.5))
-    # Asking-price fallback (used when sold comps are unavailable). Asks skew high,
+    # Asking-price fallback (for a card or grade without a market price). Asks skew high,
     # so we reference a low percentile of active listings and demand a wider gap
-    # than we would against real sold prices before calling something a deal.
+    # than we would against a market price before calling something a deal.
     cfg_ask_pct = float(cfg.get("ask_percentile", 25))
     cfg_ask_min = int(cfg.get("ask_min_listings", 8))
     cfg_below_ask_pct = float(cfg.get("below_ask_pct", 10))
@@ -3185,6 +3239,8 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
     # Fetch every watch's active listings up front, in parallel (the scan's slow part
     # is HTTP, not compute). Processing below stays sequential in this thread.
     watches = cfg.get("watches", [])
+    if full_scan or tasks_only:              # (a priority pass's cfg holds only some of the watches)
+        _refresh_market(conn, watches, webhook, save=not dry_run)
     max_q = cfg.get("max_queries_per_watch")
     # Query-rotation counter (watches with "rotate_queries"). SEPARATE per tier: a shared
     # one would advance by (1 + #priority passes) between full scans and, for a 4-query
@@ -3366,6 +3422,8 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             if time.monotonic() < TARGET_HOLD.get(lst["item_id"], 0.0):
                 return False
             found = lst.pop("_details", None) or api_details(lst)
+            if found and grade == "ungraded":
+                lst["_condition"] = market.seller_condition(found.get("condition"))
             if found and grade_from == "details" and found["grade"] and found["grade"] != grade:
                 save_details(conn, lst["item_id"], found)
                 return False
@@ -3449,11 +3507,9 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
         below_pct = float(watch.get("below_market_pct", cfg_below_pct))
         below_floor = float(watch.get("below_market_floor", cfg_below_floor))
         below_ask_pct = float(watch.get("below_ask_pct", cfg_below_ask_pct))
-        # Price reference per grade bucket, best source first:
-        #   1. recent SOLD comps (real transactions) — currently gated by eBay sign-in
-        #   2. active ASKING prices from the listings this scan already pulled
-        # Sold wins when available; asking is the fallback and is labelled as such
-        # everywhere (alerts say "below asking", not "below market").
+        # What a listing's price is compared with (see _reference below). The website's sold prices are
+        # gated by an eBay sign-in; what the listings this scan already pulled ASK is the last resort and
+        # is labelled as such everywhere (alerts say "below asking", not "below market").
         market_prices = get_market_prices(conn, domain, watch, wanted, allow_write=not dry_run,
                                           allow_fetch=full_scan and task is None and not api_enabled())
         # The asking reference's comparable set = listings that could themselves alert:
@@ -3474,8 +3530,18 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
         if task is None:
             # (Slabs with no grade in the title are looked up here already: left out of a first pass, they
             # shifted the reference in the second one and old listings pinged as "below asking".)
-            asking_ref = active_asking_reference(ref_pool, watch, wanted, pct=cfg_ask_pct, min_listings=cfg_ask_min,
-                                                 grade_of=lambda x: listing_grade(x, conn, save=not dry_run)[0])
+            def _asks(pool, enough):
+                return active_asking_reference(pool, watch, wanted, pct=cfg_ask_pct, min_listings=enough,
+                                               grade_of=lambda x: listing_grade(x, conn, save=not dry_run)[0])
+            # A card printed as 1st Edition and as Unlimited has two of everything ("1st ungraded"). Under "~ungraded":
+            # what only a few listings ask, no reference, but enough to tell a wrong market price from a right one.
+            asking_ref = {}
+            for pre in ("", "1st ")[:1 + market.two_printings(watch)]:
+                pool = ref_pool if not market.two_printings(watch) else [
+                    x for x in ref_pool if market.first_edition(watch, x["title"]) == bool(pre)]
+                asking_ref.update({pre + g: v for g, v in _asks(pool, cfg_ask_min).items()})
+                if watch.get("market"):
+                    asking_ref.update({"~" + pre + g: v for g, v in _asks(pool, 3).items() if pre + g not in asking_ref})
             # The reference comes from the pinned queries (the whole window for a fixed watch). When
             # one of them failed this pass (a 403 that outlasted every retry, ~5% of searches) the
             # pool was partial or empty, and storing that wiped the reference this watch's sweeps
@@ -3491,23 +3557,58 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                 asking_ref = _stored_ask_ref() or asking_ref
         else:
             asking_ref = _stored_ask_ref()
-        refs = {}
-        for g in wanted:
-            if market_prices.get(g) is not None:
-                refs[g] = (market_prices[g], "sold")
-            elif asking_ref.get(g) is not None:
-                refs[g] = (asking_ref[g], "ask")
-        # Per-watch manual override: pin the reference for a grade to a fixed value
-        # (e.g. {"ungraded": 75}) when the computed asking p25 runs high and pings too
-        # much. Takes precedence over sold/asking; shown as "Reference (set)".
+        # Per-watch manual override: pin the reference for a grade to a fixed value (e.g. {"ungraded": 75}).
+        # Takes precedence over everything else; shown as "Reference (set)".
+        by_hand = {}
         for g, val in (watch.get("reference_override") or {}).items():
             gk = g.lower().replace(" ", "")
             if val is None or gk not in wanted:
                 continue
             try:
-                refs[gk] = (float(val), "manual")   # tolerate a config typo ("$75", "n/a")
+                by_hand[gk] = float(val)             # tolerate a config typo ("$75", "n/a")
             except (TypeError, ValueError):          # rather than wedge this + all later watches
                 print(f"[{ts}] [{name}] bad reference_override {g!r}={val!r} — ignored.", file=sys.stderr)
+
+        def _reference(lst, grade):
+            """What this listing's price is compared with (a market.Quote), or None. Best first: a price set by hand, the
+            market price (TCGplayer's for ungraded copies, eBay's recent sales for graded ones: market.py), the
+            website's sold prices, what other sellers ask. All of it in USD: any other price is compared with nothing."""
+            if lst.get("currency") not in (None, "USD"):
+                return None
+            if grade in by_hand:
+                return market.Quote(by_hand[grade], "manual", "", True)
+            found = market.quote(watch, lst["title"], grade, market.worse(market.title_condition(lst["title"]), lst.get("_condition")),
+                                 asking_ref)
+            if found or market_prices.get(grade) is not None:
+                return found or market.Quote(market_prices[grade], "sold", "", True)
+            ask = asking_ref.get(("1st " if market.first_edition(watch, lst["title"]) else "") + grade)
+            return market.Quote(ask, "ask", "", True) if ask is not None else None
+
+        def _under(ref, price):
+            """Is this far enough below the reference to say so? What others ask needs a wider gap than a market price."""
+            pct = below_pct if ref.kind in ("tcgplayer", "sold") else below_ask_pct
+            return ref.price * below_floor <= price < ref.price * (1 - pct / 100)
+
+        def _unread(lst, grade):
+            """An ungraded copy whose condition only eBay's item details can tell, and they weren't read yet?"""
+            return bool(grade == "ungraded" and watch.get("market") and grade not in by_hand and api_enabled()
+                        and "_condition" not in lst and not market.title_condition(lst["title"]))
+
+        def _compare(lst, grade, ask=False):
+            """-> (reference or None, is it a deal?). `ask`, right before a ping: the condition of an ungraded copy whose
+            title doesn't give it is read from eBay's item details (one call). Not known, or worse than the copies the
+            price is for: no deal, however low it is."""
+            if ask and _unread(lst, grade):
+                found = lst.get("_details") or api_details(lst)
+                if found:
+                    lst["_condition"] = market.seller_condition(found.get("condition"))
+            ref = _reference(lst, grade)
+            lst["_ref_note"] = ref.note if ref else ""
+            price = lst["price_low"]
+            # (The API prices a listing with several options at whichever one fits the search, so the same listing
+            # "costs" $2 in one search and $6 in the next: no basis for a deal. Nor is a played copy one.)
+            return ref, bool(ref and ref.fair and price is not None and MULTI_OPTION not in (lst["price_str"] or "")
+                             and _under(ref, price) and not (grade == "ungraded" and is_played(lst["title"])))
         to_seed = []          # brand-new items to bulk-insert
         price_updates = []    # (price, price_str, item_id) baselines / post-drop
         refresh_ids = []      # seen items observed this scan (refresh last_seen)
@@ -3532,6 +3633,9 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                 gate_rej["region:" + (canon_region(lst.get("location")) or "unknown")] += 1
                 continue
             by_number = False
+            if names_other_card(lst["title"], watch):
+                gate_rej["another card's number"] += 1
+                continue
             if not matches_filters(lst["title"], require, exclude, match_any):
                 by_number = catalog_match(lst, watch)
                 if not by_number:
@@ -3580,21 +3684,9 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             item_id = lst["item_id"]
             cur = lst["price_low"]
             cur_str = lst["price_str"]
-            mkt, mkt_kind = refs.get(grade, (None, "sold"))
-            # The reference is USD. Don't compare a CAD/GBP/EUR-priced listing
-            # against it (that fabricates fake deals and wrong % vs market) — drop
-            # the market context for non-USD listings; they still alert as new.
-            if mkt is not None and lst.get("currency") not in (None, "USD"):
-                mkt = None
-            # Asking-based references need a wider gap than real sold comps.
-            eff_below_pct = below_pct if mkt_kind == "sold" else below_ask_pct
-            # The API prices a listing with several options at whichever one fits the search, so the
-            # same listing "costs" $2 in one search and $6 in the next: no basis for a drop or a deal.
+            # (An API listing with several options costs what the one that fits the search does: no basis for a drop.)
             options = MULTI_OPTION in (cur_str or "")
-            # A seller-declared played/damaged raw copy is never a "deal" vs clean copies.
-            below = bool(mkt and cur is not None and not options
-                         and mkt * below_floor <= cur < mkt * (1 - eff_below_pct / 100)
-                         and not (grade == "ungraded" and is_played(lst["title"])))
+            ref, below = _compare(lst, grade)
             # Price targets are absolute USD thresholds, but price_low is in the
             # listing's own currency. Only compare USD (or currency-unknown, treated as
             # USD like below-market) listings, so a £2,000 / ¥2,000 listing can't
@@ -3611,7 +3703,7 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                         pct = round((ref_price - cur) / ref_price * 100)
                         print(f"[DRY][DROP] [{name}] {ref_str or _fmt_price(ref_price)} -> {cur_str} ({pct}%)  {lst['url']}")
                     if below and not ref_below:
-                        print(f"[DRY][BELOW] [{name}] {cur_str} vs market ${mkt:,.0f}  {lst['url']}")
+                        print(f"[DRY][BELOW] [{name}] {cur_str}  {lst['url']}")
                     _par = price_alert_hit(price_alerts, grade, pa_cur)
                     if _par and not pa_flags.get(item_id, 0):
                         print(f"[DRY][TARGET] [{name}] {cur_str} < {_fmt_price(_par['below'])}  {lst['url']}")
@@ -3656,6 +3748,7 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                 if pa_cross and not _check_target(lst, pa_rule, grade, grade_from):
                     continue               # its details give another grade or price: the next pass takes it up
                 if pa_cross:
+                    ref, below = _compare(lst, grade)      # (its price and condition are now its details')
                     thr = pa_rule["below"]
                     sent_ok = True
                     if not webhook or webhook.startswith("PASTE_"):
@@ -3665,7 +3758,7 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                         try:
                             send_discord(webhook, name, lst, grade, event="price_alert",
                                          old_price_str=ref_str if (ref_price and cur < ref_price) else None,
-                                         market_price=mkt, market_kind=mkt_kind, is_deal=below,
+                                         market_price=ref and ref.price, market_kind=ref.kind if ref else "sold", is_deal=below,
                                          mention=pa_rule.get("mention"), alert_threshold=thr)
                         except Exception as e:
                             print(f"[{ts}] [{name}] discord error: {e}", file=sys.stderr)
@@ -3718,13 +3811,14 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                 if not options and cur <= ref_price * (1 - drop_pct / 100) and (ref_price - cur) >= drop_min:
                     pct = round((ref_price - cur) / ref_price * 100)
                     old_str = ref_str or _fmt_price(ref_price)
+                    ref, below = _compare(lst, grade, ask=True)
                     if not webhook or webhook.startswith("PASTE_"):
                         print(f"[{ts}] [{name}] PRICE DROP {old_str} -> {cur_str} {lst['url']} (no webhook)")
                     else:
                         try:
                             send_discord(webhook, name, lst, grade, event="drop",
-                                         old_price_str=old_str, drop_pct=pct, market_price=mkt,
-                                         market_kind=mkt_kind, is_deal=below)
+                                         old_price_str=old_str, drop_pct=pct, market_price=ref and ref.price,
+                                         market_kind=ref.kind if ref else "sold", is_deal=below)
                         except Exception as e:
                             print(f"[{ts}] [{name}] discord error: {e}", file=sys.stderr)
                             continue  # keep old ref; retry next pass
@@ -3744,43 +3838,42 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
                     time.sleep(0.25)
                     continue
                 # (2) newly below market (no drop this pass)?
-                if below and not ref_below:
-                    # A listing pinged as NEW within the hour at this same price: the reference
-                    # moved under it (a sweep judged it against the stored reference, this pass
-                    # against a fresh one), and a second ping for an unchanged price minutes later
-                    # is noise (3 such pairs 11-08..11-09, all <20 min apart). Record it silently.
-                    if ask_bl or resumed or (cur == ref_price and _pinged_new_within(conn, name, item_id, 3600)):
-                        # First scan with a reference available (or with a current one, after a
-                        # long gap) — record the state, don't alert. Genuine future crossings
-                        # still fire normally.
-                        conn.execute("UPDATE seen SET below_alerted=1, last_seen=? "
-                                     "WHERE watch=? AND item_id=?", (today, name, item_id))
-                        conn.commit()
-                        seen_prices[item_id] = (ref_price, ref_str, 1)
-                        continue
-                    if not webhook or webhook.startswith("PASTE_"):
-                        print(f"[{ts}] [{name}] BELOW MARKET {cur_str} vs ${mkt:,.0f} {lst['url']} (no webhook)")
-                    else:
-                        try:
-                            send_discord(webhook, name, lst, grade, event="below_market",
-                                         market_price=mkt, market_kind=mkt_kind, is_deal=below)
-                        except Exception as e:
-                            print(f"[{ts}] [{name}] discord error: {e}", file=sys.stderr)
-                            continue
-                        print(f"[{ts}] [{name}] below market: {cur_str} vs ${mkt:,.0f} {lst['url']}")
-                        _log_ping("below", lst, grade)
+                near = not ref_below and ref and not options and _under(ref, cur)       # (whatever its condition)
+                if near and (ask_bl or resumed):
+                    # First scan with a reference available (or with a current one, after a long gap) — record the
+                    # state, don't alert. Genuine future crossings still fire normally.
                     conn.execute("UPDATE seen SET below_alerted=1, last_seen=? WHERE watch=? AND item_id=?",
                                  (today, name, item_id))
                     conn.commit()
                     seen_prices[item_id] = (ref_price, ref_str, 1)
-                    below_count += 1
-                    time.sleep(0.25)
-                # NOTE: below_alerted is STICKY — we deliberately do NOT clear it when an
-                # item goes "not below" again. The asking-price reference is recomputed
-                # every scan from live listings and jitters (and is None on scans with too
-                # few comps), so clearing on "not below" made the flag flap and re-fired
-                # duplicate below-market pings for the same item. One deal ping per item is
-                # enough; a genuine later price cut is still caught by the price-drop alert.
+                # Only its own price cut makes an old listing news. A reference that moves under an unchanged price
+                # doesn't (most of these pings until 2026-12-25), and market prices move for a whole card at once.
+                elif near and cur < ref_price and not _under(ref, ref_price):
+                    ref, below = _compare(lst, grade, ask=True)
+                    if _unread(lst, grade):
+                        continue               # its condition couldn't be read just now: the next pass asks again
+                    if below and (not webhook or webhook.startswith("PASTE_")):
+                        print(f"[{ts}] [{name}] BELOW MARKET {cur_str} {lst['url']} (no webhook)")
+                    elif below:
+                        try:
+                            send_discord(webhook, name, lst, grade, event="below_market",
+                                         market_price=ref.price, market_kind=ref.kind, is_deal=below)
+                        except Exception as e:
+                            print(f"[{ts}] [{name}] discord error: {e}", file=sys.stderr)
+                            continue
+                        print(f"[{ts}] [{name}] below market: {cur_str} {lst['url']}")
+                        _log_ping("below", lst, grade)
+                    # (No deal for a copy in its condition: settled too, or every pass would look it up again.)
+                    conn.execute("UPDATE seen SET below_alerted=1, last_seen=? WHERE watch=? AND item_id=?",
+                                 (today, name, item_id))
+                    conn.commit()
+                    seen_prices[item_id] = (ref_price, ref_str, 1)
+                    if below:
+                        below_count += 1
+                        time.sleep(0.25)
+                # NOTE: below_alerted is STICKY — we deliberately do NOT clear it when an item goes
+                # "not below" again: a reference that jitters would re-fire the same ping. One deal
+                # ping per item is enough; a real later price cut is still caught by the drop alert.
                 continue
 
             # ---- brand-new listing ----
@@ -3847,14 +3940,16 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             if pa_mention and not _check_target(lst, pa_rule, grade, grade_from):
                 seen_prices.pop(item_id, None)
                 continue
+            ref, below = _compare(lst, grade, ask=True)
+            seen_prices[item_id] = (cur, cur_str, 1 if below else 0)
             if not webhook or webhook.startswith("PASTE_"):
                 print(f"[{ts}] [{name}] NEW {GRADE_LABELS[grade]} {cur_str}"
                       f"{' BELOW-MKT' if below else ''}{' TARGET' if pa_mention else ''} "
                       f"{lst['url']} (no webhook configured — not sent)")
             else:
                 try:
-                    send_discord(webhook, name, lst, grade, market_price=mkt, market_kind=mkt_kind,
-                                 is_deal=below, mention=pa_mention, alert_threshold=pa_thr)
+                    send_discord(webhook, name, lst, grade, market_price=ref and ref.price,
+                                 market_kind=ref.kind if ref else "sold", is_deal=below, mention=pa_mention, alert_threshold=pa_thr)
                 except Exception as e:
                     print(f"[{ts}] [{name}] discord error: {e}", file=sys.stderr)
                     seen_prices.pop(item_id, None)  # don't mark seen so we retry next pass
@@ -3958,9 +4053,9 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
         elif seeding:
             print(f"[{ts}] [{name}] first run: seeded {len(to_seed)} existing matched listing(s) as seen (no alerts).")
         else:
-            priced = [f"{g} ${p:,.0f}({k})" for g in MARKET_GRADES
-                      for (p, k) in [refs.get(g, (None, None))] if p]
-            mtxt = f", ref {', '.join(priced)}" if priced else ""
+            # (Only what sellers ask: the log is public, and the market prices aren't ours to pass on.)
+            priced = [f"{g} ${asking_ref[g]:,.0f}" for g in MARKET_GRADES if asking_ref.get(g)]
+            mtxt = f", asking {', '.join(priced)}" if priced else ""
             patxt = f", {pa_count} price-target" if pa_count else ""
             print(f"[{ts}] [{name}] {len(listings)} scraped, {matched} matched, "
                   f"{new_count} new, {drop_count} drop(s), {below_count} below-market{patxt}{mtxt}.")
@@ -4437,7 +4532,7 @@ _WATCH_KEYS = {"name", "query", "queries", "require", "match_any", "exclude", "g
                "allow_auctions", "allowed_regions", "allow_unknown_region", "all_regions",
                "price_drop_pct", "price_drop_min", "below_market_pct", "below_market_floor",
                "below_ask_pct", "reference_override", "rotate_queries", "max_queries", "exclude_played",
-               "price_band_query", "price_band_floor", "api_queries", "catalog"}
+               "price_band_query", "price_band_floor", "api_queries", "catalog", "market"}
 _WATCH_LANGS = {"english", "any", "japanese", "chinese", "korean"}
 # Numeric settings: a string here ("500", "5%") raises mid-scan.
 _NUMERIC_KEYS = ("min_price", "max_price", "price_drop_pct", "price_drop_min", "below_market_pct",
@@ -4589,6 +4684,9 @@ def _validate_watch(w, tag, valid_grades, warnings):
         for k in cat if good else ():
             if k not in ("epids", "title", "number", "not", "min_price") and not k.startswith("_"):
                 warnings.append(f"{tag}: 'catalog': unknown key {k!r} is ignored (typo?)")
+    if w.get("market") is not None and not market.well_formed(w["market"]):
+        warnings.append(f"{tag}: 'market' must be {{\"tcgplayer\": \"category/group/product\", \"printings\": {{\"Holofoil\": "
+                        "\"<TCG Price Lookup id>\"}} (without it, prices are compared with what others ask)")
 
 
 def _validate_api(cfg, watches, warnings):

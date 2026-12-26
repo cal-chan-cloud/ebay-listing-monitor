@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import ebay_monitor as m
+import market
 
 for _s in (sys.stdout, sys.stderr):
     try:
@@ -26,7 +27,7 @@ for _s in (sys.stdout, sys.stderr):
     except Exception:
         pass
 for _k in ("EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "DISCORD_WEBHOOK_URL", "GITHUB_OUTPUT", "GITHUB_EVENT_NAME",
-           "GITHUB_ACTOR", "GITHUB_REPOSITORY"):
+           "GITHUB_ACTOR", "GITHUB_REPOSITORY", "TCGPL_API_KEY"):
     os.environ.pop(_k, None)
 
 _TMPD = tempfile.mkdtemp(prefix="ebay_api_test_")
@@ -77,7 +78,7 @@ def _sleep(s):
     Clock.t += max(0.001, s)     # (a real clock moves on by itself: a rounding error can't stop it)
 
 
-m.datetime = FakeDatetime
+m.datetime = market.datetime = FakeDatetime
 m.time.monotonic = lambda: 100000.0 + Clock.t
 m.time.sleep = _sleep
 m.enable_file_logging = lambda: None
@@ -99,6 +100,18 @@ class Resp:
             raise m.requests.HTTPError(f"{self.status_code} error")
 
 
+class NoPrices:
+    """The market price sources, out of reach (tests/test_market.py has working ones). Never the real ones."""
+    RequestException, ConnectionError = m.requests.RequestException, m.requests.ConnectionError
+
+    @staticmethod
+    def get(url, **kw):
+        raise m.requests.ConnectionError("offline")
+
+
+market.requests = NoPrices
+
+
 def I(n):
     return str(286000000000 + n)     # a listing number
 
@@ -106,7 +119,7 @@ def I(n):
 def item(n, title, price=100.0, minutes=60 * 24, cur="USD", country="US", opts=("FIXED_PRICE",), slab=None, **kw):
     """One listing as the API returns it, first listed `minutes` ago. `slab`: a graded card, with what its seller
     entered: ("PSA", "10", "certificate number"), or () for nothing. Keys starting with _ are the fake's own
-    (_name: the card name in its item details)."""
+    (_name: the card name in its item details; _condition: an ungraded card's condition there)."""
     if slab is not None:
         kw = {"condition": "Graded", "conditionId": "2750", "_slab": slab, **kw}
     n, at = I(n), Clock.ago(minutes=minutes).strftime("%Y-%m-%dT%H:%M:%S.000Z")
@@ -255,7 +268,8 @@ class Ebay:
         names = ("Professional Grader", "Grade", "Certification Number")
         return Resp(200, {**{k: v for k, v in it.items() if not k.startswith("_")},
                           **({"price": {"value": f"{it['_own']:.2f}", "currency": "USD"}} if it.get("_own") else {}), "conditionDescriptors": [
-            {"name": n, "values": [{"content": GRADERS.get(v, v)}]} for n, v in zip(names, slab)],
+            {"name": n, "values": [{"content": GRADERS.get(v, v)}]} for n, v in zip(names, slab)]
+            + ([{"name": "Card Condition", "values": [{"content": it["_condition"]}]}] if it.get("_condition") else []),
             "localizedAspects": [{"type": "STRING", "name": "Card Number", "value": it["_number"]}] if it.get("_number") else [],
             "estimatedAvailabilities": [{"estimatedAvailabilityStatus": "OUT_OF_STOCK" if it.get("_gone") else "IN_STOCK"}]})
 

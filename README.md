@@ -3,12 +3,11 @@
 Watches eBay for matching cards and posts a Discord notification when:
 - a **new listing** appears (price, link, grade + grading company),
 - a tracked listing's **price drops** (green "📉 price drop" alert showing old → new), and
-- a **listing is below market** (amber "🔥 below market" alert). Market price is the
-  median of **recent eBay sold prices for that card in the same grade** (real recent
-  sales; TCGplayer is Cloudflare-blocked and can't be scraped) — a PSA 10 is compared
-  to recent PSA 10 sales, a raw to recent raws. Alerts show the market price and the
-  listing's % vs market. (eBay shows no sold prices without signing in, so for now the
-  comparison is with typical **asking** prices, and the alert says "below asking".)
+- a **listing is below market** (🔥 in the alert). An ungraded card is compared with **TCGplayer's market
+  price** for the same printing and condition, a graded one with **eBay's recent sales** in the same grade.
+  Alerts show that price and the listing's % vs market. Where neither is known, the comparison is with typical
+  **asking** prices, and the alert says "below asking". See
+  [Market price & below-market deals](#market-price--below-market-deals).
 
 **Auction (bid) listings are excluded** by default — only fixed-price / Buy-It-Now
 listings are tracked (set `include_auctions: true`, or per-watch `allow_auctions`,
@@ -249,7 +248,7 @@ What changes with the API:
 - **Results** are the same kind of listings (Buy It Now, US and Canada, newest first), with exact
   listing times. A price that depends on the chosen variation is marked "(multiple options)" and
   never counts as under a price target, a price drop or below market, because eBay shows the price of
-  whichever option fits the search. There are no sold prices: 🔥 deals keep using asking prices.
+  whichever option fits the search. The API has no sold prices: those come from `market.py` (below).
 - **Relisted cards**: the API's newest-first order goes by the day an item was *first* listed, so a
   relisted card (1 in 6 new listings) can sit past the 200 results a sweep gets. A sweep therefore asks
   only for what went up in the last 30 min, which goes by the current listing; just the first run of a
@@ -258,6 +257,8 @@ What changes with the API:
   `api_queries` search by it, so a full pass sees ~98% of the matching listings (the word searches saw 56%,
   and 23% never): that is where price drops on older listings come from. See
   [Adding more items](#adding-more-items).
+- **Merchandise**: what eBay files under supplies, coins, stickers, art, toys or clothing, and nowhere under cards, is
+  ignored (on 2026-12-25 a "Lugia ... Metal Flip Coin Neo Genesis" pinged as the card).
 - **Grades**: eBay marks graded cards as such. When a slab's title doesn't say the grade (about 1 in 20),
   the monitor asks once for the item's details and uses the grade given there, instead of taking the slab
   for a raw card. The title wins when it states a grade. Sellers fill those details in themselves, so a
@@ -508,9 +509,9 @@ Add entries to the `watches` array in `config.json`:
   ASCII-normalised, so they match everything), excludes that make a watch unmatchable,
   price targets below `min_price`, or bad region codes.
 - **Tests + CI** — `tests/test_monitor.py` (grade/lot/region/price-drop/validation/health),
-  `tests/test_api.py` (eBay API, block, parking, notices) and `tests/test_api_cards.py` (catalogue
-  numbers, slab grades, target searches, sweeps, price bands) run offline;
-  `.github/workflows/tests.yml` runs all three on every push.
+  `tests/test_api.py` (eBay API, block, parking, notices), `tests/test_api_cards.py` (catalogue
+  numbers, slab grades, target searches, sweeps, price bands) and `tests/test_market.py` (market prices,
+  merchandise) run offline; `.github/workflows/tests.yml` runs all four on every push.
 - **Scraper resilience** — bids, location, and price are read by text pattern with
   CSS-class fallbacks, so eBay's frequent layout renames are less likely to break it.
 - **Transient-error retries** — the HTTP session auto-retries connection resets and
@@ -524,8 +525,8 @@ Add entries to the `watches` array in `config.json`:
   Plain 403s don't count: they hit ~40-50% of first attempts at 2 s and 3 s spacing alike.
 - **Currency-aware pricing** — Canadian sellers on `ebay.com` show `C $` (CAD) and
   other regions show `£`/`€`; the scraper detects the currency so a CAD/GBP/EUR
-  listing is never compared against the USD sold-median (which would fake "below
-  market" deals). The sold-median itself is computed from USD sales only.
+  listing is never compared against a USD market price (which would fake "below
+  market" deals).
 - **Grade-spelling tolerance** — `PSA-10`, `PSA10`, `BGS-9.5` (not just `PSA 10`)
   all classify correctly instead of falling through to "graded (other)". A PSA 10
   *comparison* on another grader's slab (`CGC 10 PRISTINE (PSA 10+)`, `BGS 9.5 (PSA 10
@@ -557,9 +558,8 @@ Add entries to the `watches` array in `config.json`:
   its rule, so a new or edited target never @mentions listings already under it; a sighting
   in another currency can't re-arm a target; at most 3 under-target backlog pings per watch
   per pass. `MATCHER_VERSION` is part of every watch's rules signature: bump it when a
-  matcher code change can newly match listings that are already up. A listing pinged as new
-  less than an hour ago at the same price isn't pinged again as "below market" when the
-  reference drifts under it.
+  matcher code change can newly match listings that are already up. A price it is compared with
+  that moves is no news: a listing that's already up pings again only when its own price is cut.
 - **eBay block breaker (2026-11-09)** — when 15 searches in a row are refused on every try
   (eBay's Akamai bot protection refused the monitor's searches from GitHub runners and from a
   home connection alike), the monitor stops searching: one probe search every 15 min (with
@@ -579,60 +579,54 @@ Add entries to the `watches` array in `config.json`:
 - **Silent catch-up after a gap** — when eBay hasn't answered for over 24 h, each watch's first
   searches afterwards record what went up meanwhile without pinging, exactly like a rules edit;
   a listing posted minutes ago and up to 3 per watch under a price target still ping.
-- **Market-price cache** — a real recent-sold median is cached ~6h, but a failed or
-  too-few-comps lookup (`None`) is *not* cached, so it's retried on the next scan
-  instead of leaving the card without a market price for hours.
 
 ## Market price & below-market deals
 
-> ⚠️ **Sold comps are unavailable; deal detection now falls back to asking prices.**
-> eBay requires sign-in to view sold/completed listings — an unauthenticated request
-> returns a "Pardon Our Interruption" challenge or a sign-in wall, so no sold data
-> can be read (verified 2026-07-24; every cached market price in the live DB was
-> `null`). The monitor detects this, posts a one-time Discord notice, and trips a
-> circuit breaker that parks sold lookups for 24h — repeatedly retrying a blocked
-> endpoint was getting the whole session challenged, which would break the
-> active-listing scrape too.
->
-> **Fallback: "typical asking (active)".** Deal detection now uses a low percentile
-> (default 25th) of *current asking prices* for the same card and grade, computed
-> from the listings each scan already fetches — **zero extra requests, no account
-> credentials**. This is a weaker signal than real sales (sellers list optimistically),
-> so it demands a wider gap (`below_ask_pct`, default 10% vs 5% for sold) and every
-> alert is labelled **"below asking"** with a **Typical asking (active)** field — never
-> presented as a real market price. If sold data ever becomes readable again, sold
-> automatically takes precedence and the labels switch back to "market".
+`market.py` decides what a listing is compared with:
 
-The monitor estimates a market price **per grade bucket** from **recent eBay
-sold/completed listings** (real transactions) for that exact card: for each grade
-a watch tracks it takes the most-recent sales *in that same grade*, trims outliers
-(damaged/junk lows and mislabeled highs), and uses the median. A PSA 10 listing is
-therefore compared only against recent PSA 10 sales, a raw against recent raws, and
-so on. Each bucket is cached ~6h in the DB (`market:<watch>:<grade>`), and a watch's
-sold listings are fetched at most once per refresh (shared across its buckets).
+1. **Ungraded: TCGplayer's market price** for the same printing (1st Edition and Unlimited apart) and the same
+   condition. The condition comes from the title; if it says none, the seller's own entry in eBay's item details is
+   read right before a ping (one API call). A copy whose condition isn't known, or whose price is only known for
+   better copies, is never called a deal, and the alert says so.
+2. **Graded: the average of eBay's recent sales** in the same grade (the lower one of the last month's and the last
+   week's, and only if the last sale is at most 90 days old). It also stands in for an ungraded card where TCGplayer
+   has no price, or one that can't be right: for a condition that hardly ever sells it can be months old. "Can't be
+   right" means far away from what the card sells and is offered for on eBay (the limits are at the top of `market.py`).
+3. **What other sellers ask** (a low percentile of the listings each pass finds anyway), for a card or grade without
+   either. A weaker signal, so it takes a wider gap, and the alert says "below asking" and *no sales data*.
 
-- Priced buckets: **ungraded, PSA 10, BGS 10, BGS 9.5, CGC 10**. `other_graded` (a mix
-  of companies/grades) is never priced — a single median across it would be meaningless.
-- Every alert with a market price shows **Market (recent sold)** and the listing's **% vs market**.
+Where the prices come from: with the repo secret `TCGPL_API_KEY`, from
+[TCG Price Lookup](https://tcgpricelookup.com/) (TCGplayer per condition, eBay sales per grade; one call every 6 h).
+Its terms don't allow passing prices on, so they are only kept in memory and shown in the alerts: `seen.db` and the
+run log, both public here, never contain them (`market_status` in `seen.db` says which source is in use). Without the
+key, or while it is refused (one silent notice), [tcgcsv.com](https://tcgcsv.com/)'s daily copy gives TCGplayer's price
+per printing, whatever the condition, so only near mint copies can be deals, and graded cards are compared with what
+others ask. eBay itself shows no sold prices: not through its API, and on the website not without signing in.
+
+Each watch says where to look, in its `"market"` entry:
+`{"tcgplayer": "<category>/<group>/<product>", "printings": {"Holofoil": "<TCG Price Lookup card id>"}}`. The first
+three numbers and the printing's name are TCGplayer's (as on tcgcsv.com), and a card printed as 1st Edition and as
+Unlimited has one id for each. Without the entry a watch is compared with asking prices. `python market.py`, at home
+with the key in the environment, prints what every card is compared with.
+
 - A listing priced between `below_market_floor` (default **0.5×** market — anything
   cheaper is treated as damaged/mislabeled junk, not a deal) and
   `1 − below_market_pct` (default **5%** below) is flagged a **🔥 below-market deal**.
-- New below-market listings are flagged inline; an already-seen listing that *crosses*
-  below market fires a distinct 🔥 alert (tracked so it never repeats).
-- A bucket with too few recent sold comps simply gets no market price (no false deals).
+- New below-market listings are flagged inline. One that is already up pings once when a cut of its own price, too
+  small for a price-drop alert, takes it below market; never because the market price moved.
 
 Tune in `config.json`: `below_market_pct`, `below_market_floor` (both per-watch overridable).
 
-**Asking-price fallback settings** (used while sold data is gated):
+**Asking-price fallback settings:**
 - `ask_percentile` (default `25`) — which percentile of active asking prices is the
   reference. Lower = stricter (fewer, better deals).
 - `ask_min_listings` (default `8`) — minimum comparable active listings in a grade
   bucket before a reference is computed at all, so a thin market can't fake a "deal".
 - `below_ask_pct` (default `10`, per-watch overridable) — how far under the asking
-  reference a listing must be. Wider than the sold threshold because asks are noisier.
+  reference a listing must be. Wider than for a market price because asks are noisier.
 - `reference_override` (per-watch) — pin the reference for a grade to a fixed value,
-  e.g. `"reference_override": {"ungraded": 75}`, when the computed asking percentile
-  runs high and pings too much. Takes precedence over sold/asking and shows as
+  e.g. `"reference_override": {"ungraded": 75}`, when the computed one
+  runs high and pings too much. Takes precedence over all others and shows as
   **Reference (set)** in the alert. Below-market then fires only for prices in
   `[value × below_market_floor, value × (1 − below_ask_pct))` (so at $75 with the
   defaults, ~$37.50–$67.50).

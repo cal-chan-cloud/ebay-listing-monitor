@@ -67,6 +67,7 @@ jobs:
       # timeout-minutes: a hung request can't hold the job; persist still runs (always()).
       # EBAY_CLIENT_ID / EBAY_CLIENT_SECRET: optional. With both secrets set, every search goes
       # through eBay's official API; unset, they are empty and the website is searched.
+      # TCGPL_API_KEY: optional too (market prices from TCG Price Lookup: see market.py).
       - name: Run monitor (segment 1, ~105 min)
         id: seg1
         timeout-minutes: 120
@@ -74,6 +75,7 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
           EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
+          TCGPL_API_KEY: ${{ secrets.TCGPL_API_KEY }}
           PYTHONUNBUFFERED: "1"
         run: |
           rc=0; python ebay_monitor.py --loop-for-minutes 105 --reroll-exit || rc=$?
@@ -122,6 +124,7 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
           EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
+          TCGPL_API_KEY: ${{ secrets.TCGPL_API_KEY }}
           PYTHONUNBUFFERED: "1"
         run: |
           pip install -q -r requirements.txt || echo "::warning::pip install failed; continuing"

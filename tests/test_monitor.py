@@ -559,16 +559,13 @@ MKT = {"v": 100.0}
 m.get_market_prices = lambda conn_, domain, watch, grades, **k: {"ungraded": MKT["v"]}
 run([L("b2", "$98.00", 98.0)])            # market 100 -> 98 not below (needs <95); seeds below_alerted=0
 MKT["v"] = 120.0                          # market rises -> 98 now below 120*0.95=114
-# 2026-11-09: within the hour of its NEW ping, at an unchanged price, a reference move is not news
-# (production: a sweep judged it against the stored reference, the next pass against a fresh one)
-ok("a listing pinged NEW minutes ago at the same price gets no second 'below market' ping",
-   not any(r[0] == "below_market" and r[1] == "b2" for r in run([L("b2", "$98.00", 98.0)])))
-conn.execute("UPDATE seen SET below_alerted=0 WHERE item_id='b2'")
-conn.execute("UPDATE pings SET ts='2026-01-01T00:00:00+00:00' WHERE item_id='b2'")   # the NEW ping was long ago
-conn.commit()
-s = run([L("b2", "$98.00", 98.0)])
+# 2026-12-25: market prices move for a whole card at once, and nothing about the listing changed
+ok("a reference that moves under an unchanged listing is no news",
+   not any(r[0] == "below_market" for r in run([L("b2", "$98.00", 98.0)])))
+MKT["v"] = 101.0                          # 98 not below (needs <95.95)...
+s = run([L("b2", "$95.50", 95.5)])        # ...until its own price is cut (by 2.6%: too little for a "price drop" ping)
 ok("below-market crossing pings", any(r[0] == "below_market" and r[1] == "b2" for r in s))
-ok("below-market not repeated", not any(r[0] == "below_market" for r in run([L("b2", "$98.00", 98.0)])))
+ok("below-market not repeated", not any(r[0] == "below_market" for r in run([L("b2", "$95.50", 95.5)])))
 below_flag = conn.execute("SELECT below_alerted FROM seen WHERE item_id='b2'").fetchone()[0]
 ok("below_alerted persisted", below_flag == 1)
 # STICKY: the asking reference jitters (and is None on thin scans). Once alerted, an
@@ -577,8 +574,8 @@ MKT["v"] = 100.0                            # 98 no longer below (needs <95) -> 
 ok("no ping on jitter to not-below", not any(r[0] == "below_market" for r in run([L("b2", "$98.00", 98.0)])))
 MKT["v"] = None                            # reference unavailable this scan (too few comps)
 ok("no ping when reference missing", not any(r[0] == "below_market" for r in run([L("b2", "$98.00", 98.0)])))
-MKT["v"] = 120.0                           # reference returns; item below again
-ok("no DUPLICATE below-market on re-cross", not any(r[0] == "below_market" for r in run([L("b2", "$98.00", 98.0)])))
+MKT["v"] = 101.0                           # reference returns; the same small cut again
+ok("no DUPLICATE below-market on re-cross", not any(r[0] == "below_market" for r in run([L("b2", "$95.50", 95.5)])))
 ok("below_alerted stays sticky", conn.execute("SELECT below_alerted FROM seen WHERE item_id='b2'").fetchone()[0] == 1)
 # A price DROP must not clear the sticky below flag either (even if the post-drop price
 # isn't below a jittery/low reference this pass) -- otherwise a later below re-fires.
@@ -689,10 +686,11 @@ ok("no below-market storm on first reference",
 flags = [r[0] for r in conn.execute("SELECT below_alerted FROM seen WHERE watch='BL'")]
 ok("below flags baselined instead", all(f == 1 for f in flags))
 ok("baseline marked done", m.meta_get(conn, "ask_baseline_done") == m.ASK_BASELINE_VERSION)
-# A genuine later crossing still alerts. Clear the flag only (changing the stored
-# price would register as a price DROP and short-circuit the below check).
-conn.execute("UPDATE seen SET below_alerted=0 WHERE watch='BL' AND item_id='bl0'")
+# A genuine later crossing still alerts (from $96 to $94: a cut too small to register as a price DROP,
+# which would short-circuit the below check).
+conn.execute("UPDATE seen SET below_alerted=0, price=96 WHERE watch='BL' AND item_id='bl0'")
 conn.commit()
+blf[0] = L("bl0", "$94.00", 94.0)
 sends.clear(); m.scan_once(BLCFG, conn)
 ok("real crossing still alerts after baseline",
    any(r[0] == "below_market" and r[1] == "bl0" for r in sends))
@@ -2225,7 +2223,7 @@ _acfg = _cfg2(_abad, _agood)
 _afx = {"BAD": [L("b1", "$60.00", 60.0)], "GOOD": [L("g1", "$85.00", 85.0)]}
 _scan2(_acfg, _ac, _afx)                          # BAD raises; GOOD seeds g1 (85 vs 90: not a deal) + baselines
 ok("the bad watch really errors", any("Watch error" in t for t, _ in _N2))
-_agood["reference_override"] = {"ungraded": 100}  # same price, reference moves: 85 < 90 = a real crossing
+_afx["GOOD"] = [L("g1", "$80.90", 80.9)]           # cut by 4.8% (no "drop"): now under 90 - 10% = a real crossing
 _r = _scan2(_acfg, _ac, _afx)
 ok("healthy watch still gets below-market pings while another watch errors",
    [(x[0], x[1]) for x in _r] == [("below_market", "g1")])

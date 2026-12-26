@@ -23,3 +23,6 @@ jobs:
       - name: Run the catalogue number / slab grade / target check tests
         if: ${{ !cancelled() }}
         run: python tests/test_api_cards.py
+      - name: Run the market price / merchandise tests
+        if: ${{ !cancelled() }}
+        run: python tests/test_market.py
