@@ -46,9 +46,10 @@
   "price_band_interval_seconds": 600,
   "sweeps": [
     {"query": "(giratina,mew,mewtwo,rayquaza,luffy,st26,celebi,deoxys)",
-     "watches": ["Giratina V Alt Art 186/196 (Lost Origin)", "Mew ex 232/091 SIR (Paldean Fates)", "Mewtwo & Mew GX SM191 TAG TEAM (Black Star Promo)", "Rayquaza VMAX Alt Art 218/203 (Evolving Skies)", "Rayquaza V Alt Art 194/203 (Evolving Skies)", "Rayquaza EX 123/124 Full Art (Dragons Exalted)", "Rayquaza 3/17 Holo (POP Series 1)", "Rayquaza 144/BW-P — Nobunaga's Ambition Promo (Japanese, 2012)", "Luffy ST26-005 SP", "Luffy ST10-006 One Piece Day Dallas Promo", "Tree of Beginning's Mew — 10th Movie Commemoration Set (Japanese, 2007)", "Timeless Celebi — 10th Movie Commemoration Set (Japanese, 2007)", "Visitor Deoxys — 10th Movie Commemoration Set (Japanese, 2007)"]},
+     "api_query": "(giratina,mew,mewtwo,rayquaza,luffy,st26,celebi,deoxys,gengar)",
+     "watches": ["Giratina V Alt Art 186/196 (Lost Origin)", "Mew ex 232/091 SIR (Paldean Fates)", "Mewtwo & Mew GX SM191 TAG TEAM (Black Star Promo)", "Rayquaza VMAX Alt Art 218/203 (Evolving Skies)", "Rayquaza V Alt Art 194/203 (Evolving Skies)", "Rayquaza EX 123/124 Full Art (Dragons Exalted)", "Rayquaza 3/17 Holo (POP Series 1)", "Rayquaza 144/BW-P — Nobunaga's Ambition Promo (Japanese, 2012)", "Luffy ST26-005 SP", "Luffy ST10-006 One Piece Day Dallas Promo", "Tree of Beginning's Mew — 10th Movie Commemoration Set (Japanese, 2007)", "Timeless Celebi — 10th Movie Commemoration Set (Japanese, 2007)", "Visitor Deoxys — 10th Movie Commemoration Set (Japanese, 2007)", "Mega Rayquaza ex 138/103 SIR (Delta Reign)", "Mega Gengar ex 284/217 SIR (Ascended Heroes)"]},
     {"query": "(squirtle,wartortle,growlithe,arcanine,gyarados,dragonair,ninetales,ninetails,articuno,tyranitar)",
-     "watches": ["Squirtle 007/018 McDonald's Promo (Japanese, 2002 e-Series)", "Squirtle No.007 — 1999 Japanese Squirtle Deck / Intro Pack (Japanese)", "Wartortle No.008 — 1999 Japanese Squirtle Deck / Intro Pack (Japanese)", "Growlithe #058 Vending Series 3 (Japanese, 1998)", "Light Arcanine No.059 — Neo Destiny (Japanese, 2001)", "Shining Gyarados 65/64 — Neo Revelation Secret Rare (English, 2001)", "Dark Dragonair 38/110 Reverse Holo — Legendary Collection (English, 2002)", "Morty's Ninetales 020/141 — Pokemon VS (Japanese, 2001)", "Articuno Holo #144 — 1998 Japanese Red/Green Quick Starter Gift Set", "Tyranitar V 155/163 Alt Full Art (Battle Styles)"]},
+     "watches": ["Squirtle 007/018 McDonald's Promo (Japanese, 2002 e-Series)", "Squirtle No.007 — 1999 Japanese Squirtle Deck / Intro Pack (Japanese)", "Wartortle No.008 — 1999 Japanese Squirtle Deck / Intro Pack (Japanese)", "Growlithe #058 Vending Series 3 (Japanese, 1998)", "Light Arcanine No.059 — Neo Destiny (Japanese, 2001)", "Shining Gyarados 65/64 — Neo Revelation Secret Rare (English, 2001)", "Dark Dragonair 38/110 Reverse Holo — Legendary Collection (English, 2002)", "Morty's Ninetales 020/141 — Pokemon VS (Japanese, 2001)", "Articuno Holo #144 — 1998 Japanese Red/Green Quick Starter Gift Set", "Tyranitar V 155/163 Alt Full Art (Battle Styles)", "Light Arcanine 12/105 — Neo Destiny Holo Rare (English, 2002)"]},
     {"query": "(houndoom,slowking,azumarill,piplup,psyduck,wailord,espeon,lugia,umbreon,latias)",
      "api_query": "(houndoom,slowking,azumarill,piplup,psyduck,wailord,espeon,lugia,umbreon,latias,latios,jirachi)",
      "watches": ["Houndoom H11/H32 — Aquapolis Holo Rare (English, 2003)", "Slowking H22/H32 — Aquapolis Holo Rare (English, 2003)", "Azumarill H4/H32 — Aquapolis Holo Rare (English, 2003)", "Blastoise & Piplup GX 215/236 Alt Full Art (Cosmic Eclipse)", "Slowpoke & Psyduck GX 218/236 Alt Full Art (Unified Minds)", "Magikarp & Wailord GX 161/181 Alt Full Art (Team Up)", "Espeon No.196 Crossing the Ruins (JP Neo Discovery) Holo", "Espeon 1/75 Neo Discovery Holo Rare (English)", "Lugia 9/111 Neo Genesis Holo Rare (English)", "Lugia ex 031/PLAY — 4th Season Players Club Promo (Japanese, 2006)", "Karen's Umbreon 091/141 (Pokemon VS, JP)", "Umbreon H29/H32 — Aquapolis Holo Rare (English, 2003)", "Espeon & Deoxys GX SM240 TAG TEAM (Black Star Promo)", "Explosive Birth Lugia — 10th Movie Commemoration Set (Japanese, 2007)", "Alto Mare's Latias — 10th Movie Commemoration Set (Japanese, 2007)", "Alto Mare's Latios — 10th Movie Commemoration Set (Japanese, 2007)", "Seven Nights Jirachi — 10th Movie Commemoration Set (Japanese, 2007)", "Lugia 237/SM-P — GX Starter Deck Campaign Promo (Japanese, 2018)"]}
@@ -1132,6 +1133,72 @@
       "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
       "_language_note": "language 'any': Japan-only card, so its name and wording already gate identity, and 'any' keeps titles that don't say Japanese.",
       "language": "any",
+      "min_price": null,
+      "max_price": null
+    },
+    {
+      "name": "Mega Rayquaza ex 138/103 SIR (Delta Reign)",
+      "_typical_price": "asking ~$235-300 raw / ~$1,000-1,100 PSA 10 / ~$590-1,200 CGC 10 / ~$560-1,200 BGS 9.5 / ~$1,600-2,750 BGS 10 (US/CA sellers, 2026-12)",
+      "_note": "Pokemon. The Special Illustration Rare of ME06 Delta Reign (released 2026-11-06), 138/103. A title is matched by (1) rayquaza + the number 138/103, (2) mega rayquaza + '138/108', a mistyped total seen on four listings (2026-12-25; the three photos checked show this card), (3) mega rayquaza + Delta Reign / DLR + the bare 138 next to a word it stands beside on slab labels ('DELTA REIGN #138 MEGA RAYQUAZA EX'), so a cert number can't satisfy it, or (4) mega rayquaza + Delta Reign + special illustration / SIR, PSA's other label form, which carries no number at all: the set has one SIR of it. Rejects the double rare 084/103, the gold 141/103 and Mega Rayquaza Cap 100/103. Checked 2026-12-25 on 1,250 live listings of these three cards and their siblings: 327 are this card, 416 the Mega Gengar, 126 the Light Arcanine, and none counts for two cards.",
+      "queries": [
+        "mega rayquaza ex 138/103",
+        "mega rayquaza ex 138 delta reign psa 10"
+      ],
+      "api_queries": [
+        "mega rayquaza ex 138/103",
+        "epid:23106566944 raw",
+        "epid:23106566944 grade:10|9.5"
+      ],
+      "catalog": {"epids": ["23106566944"], "title": ["rayquaza"], "number": "138", "not": ["084", "84", "100", "141", "cap", "gold"]},
+      "match_any": [["rayquaza", "138/103"], ["mega rayquaza", "138/108"], ["mega rayquaza", ["delta reign", "dlr"], ["reign 138", "ex 138", "138 mega", "138 psa", "138 bgs", "138 cgc", "138 sir", "sir 138", "138 special"]], ["mega rayquaza", "delta reign", ["special illustration", "special illus", "sp illus", "ex sir", "sir mega", "sir holo", "reign sir"]]],
+      "exclude": ["084/103", "84/103", "100/103", "141/103", "rayquaza cap", "jumbo"],
+      "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
+      "_language_note": "english: other prints of Delta Reign share the number, so the number alone does not gate language ('English NOT Japanese' style titles are kept).",
+      "language": "english",
+      "_min_price_note": "$100 floor: genuine raw copies ask from ~$235 (2026-12-25); below it were a $12 extended-art case and a $25 wall display.",
+      "min_price": 100,
+      "max_price": null
+    },
+    {
+      "name": "Mega Gengar ex 284/217 SIR (Ascended Heroes)",
+      "_typical_price": "asking ~$615-890 raw / ~$1,230-2,000 PSA 10 / ~$800-1,075 CGC 10 / ~$900-1,100 BGS 9.5 / ~$2,000-3,050 BGS 10 (US/CA sellers, 2026-12)",
+      "_note": "Pokemon. The Special Illustration Rare of ME02.5 Ascended Heroes (2026), 284/217. A title is matched by (1) gengar + the number 284/217, (2) mega gengar + Ascended Heroes / 'ASC EN' + the bare 284 next to a word it stands beside on slab labels, or (3) mega gengar + Ascended Heroes + special illustration / SIR (PSA's label form without a number: the set has one SIR of it). Rejects the double rare 125/217 and the 269/217 version. The Portuguese and Spanish prints share the number and are dropped by the language rule.",
+      "queries": [
+        "mega gengar ex 284/217",
+        "mega gengar ex 284 ascended heroes psa 10"
+      ],
+      "api_queries": [
+        "mega gengar ex 284/217",
+        "epid:3090778833 raw",
+        "epid:3090778833 grade:10|9.5"
+      ],
+      "catalog": {"epids": ["3090778833", "8097344736"], "title": ["gengar"], "number": "284", "not": ["125", "269"]},
+      "match_any": [["gengar", "284/217"], ["mega gengar", ["ascended heroes", "ascended heros", "asc en"], ["heroes 284", "ex 284", "284 mega", "284 psa", "284 bgs", "284 cgc", "284 sir", "sir 284", "284 special"]], ["mega gengar", ["ascended heroes", "ascended heros"], ["special illustration", "special illus", "sp illus", "ex sir", "sir mega", "sir holo", "heroes sir", "heros sir"]]],
+      "exclude": ["125/217", "269/217", "jumbo", "pikachu ex"],
+      "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
+      "_language_note": "english: other prints of Ascended Heroes share the number (Portuguese and Spanish copies were among the live listings), so the number alone does not gate language.",
+      "language": "english",
+      "_min_price_note": "$250 floor: genuine raw copies ask from ~$600 (2026-12-25); below it were a $6 card skin, a $20 poster print, and a $10 125/217 and a $60 Korean Phantom Gate M Gengar filed under this card's catalogue number.",
+      "min_price": 250,
+      "max_price": null
+    },
+    {
+      "name": "Light Arcanine 12/105 — Neo Destiny Holo Rare (English, 2002)",
+      "_typical_price": "asking ~$180-330 raw, 1st Edition more / CGC 10 from $4,350 / PSA 10 from $60,000 (US/CA sellers, 2026-12)",
+      "_note": "Pokemon, English vintage (2002 Neo Destiny, WOTC, Holo Rare): the ENGLISH counterpart of the Japanese Light Arcanine No.059, which is its own watch. Matched by 'light arcanine' (one phrase: a bare 'light' also stands in 'Lightly Played') + 12/105, or + Neo Destiny, which PSA's label gives with a bare '#12'. The Japanese print is kept out by its number 059, its subtitle and the language rule. 1st Edition and Unlimited share the number, so they share the grade buckets (a 1st Edition asks several times as much). PSA 9 and lower slabs don't alert, like on the other cards.",
+      "queries": [
+        "light arcanine 12/105 neo destiny",
+        "light arcanine neo destiny holo psa"
+      ],
+      "api_queries": [
+        "light arcanine neo destiny"
+      ],
+      "catalog": {"epids": ["28043373594", "8043377530"], "title": ["light", "arcanine"], "number": "12"},
+      "match_any": [["light arcanine", ["12/105", "012/105"]], ["light arcanine", "neo destiny"]],
+      "exclude": ["059", "no.59", "no. 59", "#59", "darkness", "neo 4", "german", "french", "italian", "spanish", "portuguese", "dutch", "deutsch", "espanol", "francais", "nederlands", "portugues", "italiano", "liga", "ligue"],
+      "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
+      "_language_note": "language 'english' + the language excludes: 12/105 is shared by WOTC's other Western-language prints; terse English listings (no language word -> 'unknown') are kept.",
+      "language": "english",
       "min_price": null,
       "max_price": null
     }

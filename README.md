@@ -66,6 +66,9 @@ card game). Currently watching (English unless noted; grades: ungraded / PSA 10 
   - **Timeless Celebi** (not the 2001 CoroCoro jumbo `001/J`)
   - **Visitor Deoxys** (not the 2004 Sky-Splitting Deoxys)
 - **Lugia 237/SM-P** — **Japanese** 2018 GX Starter Deck campaign promo (a plain Lugia, whatever the "GX" on PSA's label suggests; keyed on `lugia` + `237/SM-P` / `#237`, or the campaign's name)
+- **Mega Rayquaza ex 138/103** — Delta Reign (2026) Special Illustration Rare (English; not the double rare 084/103, the gold 141/103 or Mega Rayquaza Cap 100/103; $100 floor)
+- **Mega Gengar ex 284/217** — Ascended Heroes (2026) Special Illustration Rare (English; not the 125/217 or 269/217 versions; $250 floor)
+- **Light Arcanine 12/105 Neo Destiny** — **English** 2002 Holo Rare, 1st Edition and Unlimited (the English counterpart of No.059; keyed on `light arcanine` + `12/105` or the set's name)
 
 > Vintage grade note: for the older Rayquaza cards (3/17, 123/124), graded copies are
 > commonly **PSA 8/9**, which the house grade buckets treat as "other" and don't alert

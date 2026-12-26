@@ -154,9 +154,46 @@ check("one filed under the 2007 card without saying so: yes; a 2002 one or a pai
       [is_card(MOVIE["latias"][0], t, MOVIE["latias"][1]) for t in ("Alto Mare's Latias Holo Pokemon Japanese CGC 8.5 Nm/Mint+", "Alto Mare's Latias Holofoil [011/018] PSA10",
                                                                   "Alto Mare's Latios & Latias CGC 10 Gem Mint Holo Pair")], [True, False, False])
 check("without a catalogue number, 'Alto Mare's Latias' alone could be either", is_card(MOVIE["latias"][0], "Alto Mare's Latias Holo Pokemon Japanese CGC 8.5 Nm/Mint+"), False)
+MEGA = {"ray": ("Mega Rayquaza ex", "rayquaza"), "gen": ("Mega Gengar ex", "gengar"), "arc": ("Light Arcanine 12/105", "arcanine"), "059": ("Light Arcanine No.059", "arcanine")}
+for card, title in [                    # Mega Rayquaza ex 138/103, Mega Gengar ex 284/217, Light Arcanine 12/105: live titles, 2026-12-25 (None: none of them)
+    ("ray", "2026 POKEMON DLR EN-DELTA REIGN #138 MEGA RAYQUAZA EX PSA 10"),
+    ("ray", "2026 POKEMON DELTA REIGN SPECIAL ILLUSTRATION RARE MEGA RAYQUAZA EX PSA 10"),          # (no number on this label)
+    ("ray", "Pokemon Mega Rayquaza ex Special Illustration Rare SIR Delta Reign"),
+    ("ray", "Mega Rayquaza EX 138/103 Double Crisis Secret Rare Full Art Holo 280 HP"),
+    ("ray", "Pokemon TCG Mega Rayquaza EX 138/108 XY Evolutions Secret Rare Holo"),                 # (a mistyped total; the photo shows 138/103)
+    ("ray", "BGS 10 Pristine - Mega Rayquaza ex 138 SIR Holo - Delta Reign - English"),
+    ("gen", "2026 POKEMON ASC EN-ASCENDED HEROES #284 MEGA GENGAR EX PSA 10"),
+    ("gen", "2026 POKEMON ASCENDED HEROES SPECIAL ILLUSTRATION RARE MEGA GENGAR EX PSA 10"),
+    ("gen", "2026 Pokemon ASC EN #284 Mega Gengar ex Special Illustration Rare"),
+    ("gen", "Ascended Heroes Mega Gengar Ex SIR 🔥PACK FRESH🔥"),
+    ("gen", "BGS Pristine 10 Mega Gengar ex 284/217"),
+    ("arc", "2002 POKEMON NEO DESTINY 1ST EDITION #12 LIGHT ARCANINE-HOLO PSA 10"),
+    ("arc", "Light Arcanine 12/105 Neo Destiny Holo Rare Unlimited English 2002 100 HP"),
+    ("arc", "Light Arcanine Neo Destiny #012 (2001) Holo NM Pokemon"),
+    ("059", "【US Shipping】Light Arcanine No. 059 Holo Neo Destiny Japanese Pokemon Card"),
+    ("059", "Japanese Light Arcanine No. 059 Darkness and to Light Holo Rare Pokémon TCG"),
+    (None, "MEGA RAYQUAZA EX 084/103 RR DELTA REIGN POKEMON HOLO NEAR MINT"),
+    (None, "Pokemon Delta Reign Mega Rayquaza ex 141/103 Gold MHR BGS Pristine 10"),
+    (None, "Mega Rayquaza Cap 100/103 Delta Reign 2026 Reverse Holo NM Pokémon TCG"),
+    (None, "Rayquaza Graded 4 Card Lot Gold Mega ex 141/103 138/103 30th Holo"),
+    (None, "2015 M Blaziken EX 138/XY-P Rayquaza Mega Battle Promo Japanese Pokemon Holo"),
+    (None, "Mega Rayquaza ex 138/103 Me06: Delta Reign Extended Art Case"),
+    (None, "Mega Gengar ex 269/217 Me: Ascended Heroes PSA 10"),
+    (None, "2026 Pokemon - Mega Gengar ex 125/217 Me: Ascended Heroes Holo PSA 10"),
+    (None, "Pokemon Pikachu ex #276 Mega Gengar ex #284 Ascended Heroes ENG PSA10"),
+    (None, "Mega Gengar ex 284/217 PROXY LOT 9 Cards"),
+    (None, "Pokemon Base Set - Arcanine - Uncommon (23/102) - Lightly Played"),
+]:
+    check(f"{card or 'none':4} | {title[:84]}", [c for c, (start, _) in MEGA.items() if is_card(start, title) and m.passes_language(title, CARD(start).get("language"))],
+          [card] if card else [])
+check("the Portuguese Mega Gengar carries the English number: dropped by its language",
+      m.passes_language("2026 POKEMON PORTUGUESE ASC PT-ASCENDED HEROES #284 MEGA GENGAR EX PSA 9", CARD("Mega Gengar ex")["language"]), False)
+check("filed under the Mega Gengar without its number: yes; a 125/217 misfiled there: no",
+      [is_card("Mega Gengar ex", t, "3090778833") for t in ("Pokémon TCG Mega Gengar Ex SIR ASCENDED HEROS", "Mega Gengar ex 125/217 Ascended Heroes")], [True, False])
 _swept = {n: (s.get("api_query") or s["query"]).strip("()").split(",") for s in REAL["sweeps"] for n in s["watches"]}
 check("every card is in a group search, and the eight are asked for by name", ([w["name"] for w in REAL["watches"] if w["name"] not in _swept],
       [c for c, (start, _) in MOVIE.items() if ("lugia" if c == "237" else c) not in _swept[CARD(start)["name"]]]), ([], []))
+check("...so are the Mega Rayquaza, the Mega Gengar and the Light Arcanine", [c for c, (start, word) in MEGA.items() if word not in _swept[CARD(start)["name"]]], [])
 check("a $10 sticker filed as the Lugia: no, a real one: yes",
       [is_card("Lugia 9/111", t, "21043375737", p) for t, p in (("Pokemon Lugia credit card cover", 10.0), ("Lugia Holographic 1st Edition", 800.0))], [False, True])
 check("no catalogue number in the settings: the title decides alone", m.catalog_match(L(item(1, LABEL, epid=EP)), {"name": "x", "require": ["a"]}), False)
