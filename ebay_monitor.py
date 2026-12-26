@@ -416,10 +416,11 @@ _LANG_EN = re.compile(r"\b(english|eng)\b", re.IGNORECASE)
 # different physical card). Full language words + ONLY the safe short abbreviations
 # 'ita'/'ital'/'deu'. Deliberately NOT 'fr'/'de'/'it'/'es' — those collide with English
 # words and with the 'FR' = Fair condition-grade abbreviation (would drop real English cards).
+# "Latin American" is PSA's label for the Spanish print sold there ("POKEMON LATIN AMERICAN ASC", 2026-12-26).
 _LANG_EU = re.compile(
     r"\b(?:german|deutsch(?:e[rsn]?)?|french|fran[cç]ais(?:e|es)?|italian[oa]?|italien(?:ne)?|"
     r"spanish|espa[nñ]ol(?:a|as|es)?|portuguese|portugu[eê]s|dutch|nederlands|"
-    r"allemand|spagnolo|tedesco|ita|ital|deu)\b",
+    r"allemand|spagnolo|tedesco|ita|ital|deu|latin[-\s]?american?|latam)\b",
     re.IGNORECASE,
 )
 # "NOT ENGLISH" / "Non-English Print" names a foreign print without naming the language
