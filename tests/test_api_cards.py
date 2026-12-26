@@ -188,8 +188,10 @@ for card, title in [                    # Mega Rayquaza ex 138/103, Mega Gengar 
           [card] if card else [])
 check("the Portuguese Mega Gengar carries the English number: dropped by its language",
       m.passes_language("2026 POKEMON PORTUGUESE ASC PT-ASCENDED HEROES #284 MEGA GENGAR EX PSA 9", CARD("Mega Gengar ex")["language"]), False)
-check("filed under the Mega Gengar without its number: yes; a 125/217 misfiled there: no",
-      [is_card("Mega Gengar ex", t, "3090778833") for t in ("Pokémon TCG Mega Gengar Ex SIR ASCENDED HEROS", "Mega Gengar ex 125/217 Ascended Heroes")], [True, False])
+check("filed under a Mega card without its number: only with another hint in the title (older Mega cards get misfiled there)",
+      [is_card(c, t, e) for c, e, t in (("Mega Rayquaza ex", "23106566944", "Mega Rayquaza EX From Delta Reign"), ("Mega Rayquaza ex", "23106566944", "Pokémon MEGA RAYQUAZA EX Graded 10 English 2026 Delta Reign"),
+                                        ("Mega Gengar ex", "3090778833", "💎MT 10 ASC Gengar SIR ENGL. Guard Included!"), ("Mega Rayquaza ex", "23106566944", "Mega Rayquaza EX pokemon cards"),
+                                        ("Mega Gengar ex", "3090778833", "Mega Gengar"), ("Mega Gengar ex", "3090778833", "Mega Gengar ex 125/217 Ascended Heroes"))], [True, True, True, False, False, False])
 _swept = {n: (s.get("api_query") or s["query"]).strip("()").split(",") for s in REAL["sweeps"] for n in s["watches"]}
 check("every card is in a group search, and the eight are asked for by name", ([w["name"] for w in REAL["watches"] if w["name"] not in _swept],
       [c for c, (start, _) in MOVIE.items() if ("lugia" if c == "237" else c) not in _swept[CARD(start)["name"]]]), ([], []))

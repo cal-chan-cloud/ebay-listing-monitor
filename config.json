@@ -1139,7 +1139,7 @@
     {
       "name": "Mega Rayquaza ex 138/103 SIR (Delta Reign)",
       "_typical_price": "asking ~$235-300 raw / ~$1,000-1,100 PSA 10 / ~$590-1,200 CGC 10 / ~$560-1,200 BGS 9.5 / ~$1,600-2,750 BGS 10 (US/CA sellers, 2026-12)",
-      "_note": "Pokemon. The Special Illustration Rare of ME06 Delta Reign (released 2026-11-06), 138/103. A title is matched by (1) rayquaza + the number 138/103, (2) mega rayquaza + '138/108', a mistyped total seen on four listings (2026-12-25; the three photos checked show this card), (3) mega rayquaza + Delta Reign / DLR + the bare 138 next to a word it stands beside on slab labels ('DELTA REIGN #138 MEGA RAYQUAZA EX'), so a cert number can't satisfy it, or (4) mega rayquaza + Delta Reign + special illustration / SIR, PSA's other label form, which carries no number at all: the set has one SIR of it. Rejects the double rare 084/103, the gold 141/103 and Mega Rayquaza Cap 100/103. Checked 2026-12-25 on 1,250 live listings of these three cards and their siblings: 327 are this card, 416 the Mega Gengar, 126 the Light Arcanine, and none counts for two cards.",
+      "_note": "Pokemon. The Special Illustration Rare of ME06 Delta Reign (released 2026-11-06), 138/103. A title is matched by (1) rayquaza + the number 138/103, (2) mega rayquaza + '138/108', a mistyped total seen on four listings (2026-12-25; the three photos checked show this card), (3) mega rayquaza + Delta Reign / DLR + the bare 138 next to a word it stands beside on slab labels ('DELTA REIGN #138 MEGA RAYQUAZA EX'), so a cert number can't satisfy it, or (4) mega rayquaza + Delta Reign + special illustration / SIR, PSA's other label form, which carries no number at all: the set has one SIR of it. Rejects the double rare 084/103, the gold 141/103 and Mega Rayquaza Cap 100/103. Checked 2026-12-25 on 1,250 live listings of these three cards and their siblings: 327 are this card, 415 the Mega Gengar, 126 the Light Arcanine, and none counts for two cards.",
       "queries": [
         "mega rayquaza ex 138/103",
         "mega rayquaza ex 138 delta reign psa 10"
@@ -1149,7 +1149,8 @@
         "epid:23106566944 raw",
         "epid:23106566944 grade:10|9.5"
       ],
-      "catalog": {"epids": ["23106566944"], "title": ["rayquaza"], "number": "138", "not": ["084", "84", "100", "141", "cap", "gold"]},
+      "_catalog_note": "The catalogue number counts only with a second hint in the title: sellers file older Mega Rayquaza EX cards under it (a $230 'Mega Rayquaza EX pokemon cards' was the 2015 M Rayquaza EX 61/108, seen in its photo 2026-12-25).",
+      "catalog": {"epids": ["23106566944"], "title": ["rayquaza", ["delta reign", "dlr", "me06", "2026", "138", "special illus", "sir"]], "number": "138", "not": ["084", "84", "100", "141", "cap", "gold"]},
       "match_any": [["rayquaza", "138/103"], ["mega rayquaza", "138/108"], ["mega rayquaza", ["delta reign", "dlr"], ["reign 138", "ex 138", "138 mega", "138 psa", "138 bgs", "138 cgc", "138 sir", "sir 138", "138 special"]], ["mega rayquaza", "delta reign", ["special illustration", "special illus", "sp illus", "ex sir", "sir mega", "sir holo", "reign sir"]]],
       "exclude": ["084/103", "84/103", "100/103", "141/103", "rayquaza cap", "jumbo"],
       "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
@@ -1172,7 +1173,8 @@
         "epid:3090778833 raw",
         "epid:3090778833 grade:10|9.5"
       ],
-      "catalog": {"epids": ["3090778833", "8097344736"], "title": ["gengar"], "number": "284", "not": ["125", "269"]},
+      "_catalog_note": "The catalogue number counts only with a second hint in the title: a $60 listing titled just 'Mega Gengar' under it was a Korean Phantom Gate M Gengar EX (its photo, 2026-12-25).",
+      "catalog": {"epids": ["3090778833", "8097344736"], "title": ["gengar", ["ascended", "asc ", "me02", "2026", "284", "special illus", "sir"]], "number": "284", "not": ["125", "269"]},
       "match_any": [["gengar", "284/217"], ["mega gengar", ["ascended heroes", "ascended heros", "asc en"], ["heroes 284", "ex 284", "284 mega", "284 psa", "284 bgs", "284 cgc", "284 sir", "sir 284", "284 special"]], ["mega gengar", ["ascended heroes", "ascended heros"], ["special illustration", "special illus", "sp illus", "ex sir", "sir mega", "sir holo", "heroes sir", "heros sir"]]],
       "exclude": ["125/217", "269/217", "jumbo", "pikachu ex"],
       "grades": ["ungraded", "psa10", "bgs10", "bgs9.5", "cgc10"],
