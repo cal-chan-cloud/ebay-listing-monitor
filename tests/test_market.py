@@ -30,11 +30,11 @@ ONE = {"name": "One", "market": {"tcgplayer": "3/1/10", "printings": {"Holofoil"
 TWO = {"name": "Two", "market": {"tcgplayer": "3/2/20", "printings": {"Unlimited Holofoil": "two-u", "1st Edition Holofoil": "two-1"}}}
 
 
-def q(card, condition=None, grade="ungraded", asks=None, title="", watch=ONE):
+def q(card, condition=None, grade="ungraded", asks=None, title="", watch=ONE, price=None):
     """The quote for one listing, as (price, kind, note, fair)."""
     market.CARDS.clear()
     market.CARDS[watch["name"]] = {p: market._card(c) for p, c in (card if watch is TWO else {"Holofoil": card}).items()}
-    found = market.quote(watch, title, grade, condition, asks)
+    found = market.quote(watch, title, grade, condition, asks, price)
     return found and tuple(found)
 
 
@@ -56,7 +56,13 @@ check("...by the owner's clock: 3 AM UTC is the evening before", q(prices({NM: t
 check("condition not known: the near mint price, never a deal", q(CARD), (500, "tcgplayer", "near mint, updated Dec 22 (this copy's condition isn't known)", False))
 check("no price for its condition: a better one's, no deal either", q(prices({NM: tcg(500)}), HP), (500, "tcgplayer", "near mint, updated Dec 22", False))
 check("...or a worse one's: a fair comparison", q(prices({LP: tcg(400, ago=5)}), NM), (400, "tcgplayer", "lightly played, updated Dec 18", True))
-check("a worse copy is never compared with more than a better one", q(prices({NM: tcg(230), LP: tcg(350)}), LP), (230, "tcgplayer", "near mint, updated Dec 22", False))
+check("a worse copy is never compared with more than a better one", q(prices({NM: tcg(230), LP: tcg(350)}), LP), (230, "tcgplayer", "near mint, updated Dec 22", True))
+check("...a fair comparison, unless its own condition's price can't be right", q(prices({NM: tcg(230), LP: tcg(3500)}), LP, asks={"ungraded": 250}), (230, "tcgplayer", "near mint, updated Dec 22", False))
+GAP = prices({NM: tcg(1000), MP: tcg(700), HP: tcg(500)})
+check("no price for its condition: a deal only for less than even a worse copy is worth", [q(GAP, LP, price=p) for p in (None, 950, 700, 699, 400)],
+      [(1000, "tcgplayer", "near mint, updated Dec 22", False)] * 3 + [(700, "tcgplayer", "moderately played, updated Dec 22", True)] * 2)
+check("...whatever a better one costs", [q(prices({NM: tcg(600), MP: tcg(700)}), LP, price=p) for p in (650, 400)], [(600, "tcgplayer", "near mint, updated Dec 22", True)] * 2)
+check("...and its condition has to be known", [q(prices({MP: tcg(700)}), c, price=400)[3] for c in (None, NM, LP, HP)], [False, True, True, False])
 check("1st Edition and Unlimited apart", [q({"Unlimited Holofoil": CARD, "1st Edition Holofoil": prices({NM: tcg(2000)})}, NM, title=t, watch=TWO)
                                           for t in ("Lugia Holo", "Lugia 1st Edition Holo")],
       [(500, "tcgplayer", "Unlimited, near mint, updated Dec 22", True), (2000, "tcgplayer", "1st Edition, near mint, updated Dec 22", True)])
@@ -340,6 +346,16 @@ check("...and the ping says so", [(SAID[n]["description"].count("the price doesn
                                   for n in (355, 356, 357)], [(1, 1, "Unlimited"), (1, 1, "Unlimited"), (0, 1, "1st Editi")])
 check("a seller nobody has rated in the last year: 0% doesn't mean only bad ratings", (_r.get(358), "without a rating in the last 12 months" in SAID[358]["description"], next(f["value"] for f in SAID[358]["fields"] if "feedback" in f["name"])),
       ("<@77> 🔥 $401.00 · 26% below market · Ungraded / Raw", True, "253"))
+
+Web.cards["two-u"] = prices({NM: tcg(543.21), LP: tcg(600), HP: tcg(234.56)}, psa10=sold(2100, 1987.65))
+_r = far(lugia(397, "Lugia holo", 405, _condition="Lightly played (Excellent)"), lugia(398, "Lugia holo LP", 440))
+check("near mint copies cost less than lightly played ones: a lightly played one far under both is a deal", _r, {397: "<@77> 🔥 $405.00 · 25% below market · Ungraded / Raw", 398: "⚪ $440.00 · Ungraded / Raw · 🔥 19% below market"})
+Web.cards["two-u"] = prices({NM: tcg(543.21), HP: tcg(234.56)}, psa10=sold(2100, 1987.65))
+_r = far(lugia(399, "Lugia holo LP", 180), lugia(400, "Lugia holo LP", 250))
+check("no lightly played price: one far under what a heavily played one costs", (_r, next(f["value"] for f in SAID[399]["fields"] if "market" in f["name"])),
+      ({399: "<@77> 🔥 $180.00 · 23% below market · Ungraded / Raw", 400: "⚪ $250.00 · Ungraded / Raw"}, "$235  (-23%)\nUnlimited, heavily played, updated Dec 22"))
+Web.cards["two-u"] = prices({NM: tcg(543.21), LP: tcg(432.1), HP: tcg(234.56)}, psa10=sold(2100, 1987.65))
+far()
 
 _slab = dict(slab=("PSA", "10", "12345678"))
 _r = far(lugia(360, "Lugia holo PSA 10", 1500, **_slab), lugia(361, "Lugia holo PSA 10", 1510), lugia(362, "Lugia holo graded", 1520, **_slab), lugia(363, "Lugia holo PSA 10", 1600, **_slab),

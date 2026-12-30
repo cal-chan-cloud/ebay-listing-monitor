@@ -42,7 +42,7 @@ ASK_SHARE = {"near_mint": 1.3, "lightly_played": 0.95, "moderately_played": 0.7,
 FITS_ASKS, FITS_SOLD, FITS_SALES, FITS_GRADED = (0.4, 2.2), (0.4, 1.5), (0.55, 1.8), (0.5, 2.0)
 
 # price, "tcgplayer" or "sold", what the price stands for, and whether it is a fair comparison: `fair` is False when
-# the price is for copies in a better condition than this one, or this one's condition isn't known.
+# only copies in a better condition than this one are worth that much, or this one's condition isn't known.
 Quote = namedtuple("Quote", "price kind note fair")
 
 CARDS = {}                       # watch name -> {printing: {"tcg": {condition: price}, "low": .., "day": .., "sold": ..}}
@@ -164,11 +164,12 @@ def _raw(card, condition, ask):
     return sales and (sales[0], "sold", condition, sales[1])
 
 
-def quote(watch, title, grade, condition=None, asks=None):
+def quote(watch, title, grade, condition=None, asks=None, price=None):
     """What this listing is compared with (a Quote), or None: no market price that can be right.
 
     condition: an ungraded copy's, if known. asks: what other sellers ask, {"ungraded": 449.0, "1st ungraded": ...}
-    (a "~" before a name: only a few listings). It is only used to tell a wrong or outdated price from a real one."""
+    (a "~" before a name: only a few listings). It is only used to tell a wrong or outdated price from a real one.
+    price: what this one costs."""
     card = (CARDS.get(watch.get("name")) or {}).get(printing(watch, title))
     if not card:
         return None
@@ -186,17 +187,19 @@ def quote(watch, title, grade, condition=None, asks=None):
         found = _tcgplayer(card, "any", ask)
         return found and Quote(found[0], "tcgplayer", ", ".join(edition + ["not split by condition"] + _dated("tcgplayer", card.get("day", {}).get("any"))),
                                condition == "near_mint")
-    at = CONDITIONS.index(condition or "near_mint")
+    at, found = CONDITIONS.index(condition or "near_mint"), [_raw(card, c, ask) for c in CONDITIONS]
+    better, worse = [x for x in found[at::-1] if x], [x for x in found[at:] if x]           # (its own condition: in both)
     # A worse copy isn't worth more than a better one: where the prices say so, the higher one is the older one.
-    better = [x for x in (_raw(card, c, ask) for c in CONDITIONS[at::-1]) if x]
-    worse = (x for x in (_raw(card, c, ask) for c in CONDITIONS[at + 1:]) if x)
-    found = min(better, key=lambda x: x[0]) if better else next(worse, None)
-    if not found:
+    best = min(better, key=lambda x: x[0]) if better else worse[0] if worse else None
+    if not best:
         return None
-    price, kind, of, day = found
+    # Its own condition has no price, but it costs less than even a worse copy is worth: that is the one to compare with.
+    if worse and price is not None and price < worse[0][0] < best[0]:
+        best = worse[0]
+    value, kind, of, day = best
     note = edition + [of.replace("_", " ")] + _dated(kind, day)
-    return Quote(price, kind, ", ".join(note) + ("" if condition else " (this copy's condition isn't known)"),
-                 condition is not None and at <= CONDITIONS.index(of))
+    return Quote(value, kind, ", ".join(note) + ("" if condition else " (this copy's condition isn't known)"),
+                 condition is not None and any(x[0] >= value for x in worse))
 
 
 # ---------------------------------------------------------------------------

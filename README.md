@@ -725,7 +725,8 @@ and with the reason, when
   photo showed the right number;
 - the card has had 8 of them within 24 hours: then it is more likely the market price that is wrong.
 
-Never @mentioned: a copy whose condition isn't known, one in worse condition than the market price is for, one that is
+Never @mentioned: a copy whose condition isn't known, one that is only cheap for a better condition (a lightly played
+copy counts when it is far under the lightly played price, or, without one, the moderately played price), one that is
 only compared with asking prices, and a listing that was already up when the market price rose. A "1st Edition" that
 costs no more than a near mint Unlimited copy is compared with the Unlimited price, and the ping says to look for the
 stamp: none of the four such listings seen had one. A price cut is said once. A seller with under 10 ratings is marked "NEW SELLER". Price cuts of cards without a price target are only seen

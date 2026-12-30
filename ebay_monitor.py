@@ -3793,12 +3793,12 @@ def scan_once(cfg, conn, dry_run=False, notify_existing=False, reseed=False, ful
             if grade in by_hand:
                 return market.Quote(by_hand[grade], "manual", "", True)
             condition = market.worse(market.title_condition(lst["title"]), lst.get("_condition"))
-            found = market.quote(watch, lst["title"], grade, condition, asking_ref)
+            found = market.quote(watch, lst["title"], grade, condition, asking_ref, lst["price_low"])
             # A "1st Edition" for no more than a near mint Unlimited copy is one: none of the four seen had the stamp (2026-12-30).
             if found and grade == "ungraded" and lst["price_low"] is not None and market.first_edition(watch, lst["title"]):
                 plain = market.quote(watch, "", grade, market.CONDITIONS[0], asking_ref)
                 if plain and lst["price_low"] <= plain.price:
-                    lst["_claim"], found = True, market.quote(watch, "", grade, condition, asking_ref)
+                    lst["_claim"], found = True, market.quote(watch, "", grade, condition, asking_ref, lst["price_low"])
             if found or market_prices.get(grade) is not None:
                 return found or market.Quote(market_prices[grade], "sold", "", True)
             ask = asking_ref.get(("1st " if market.first_edition(watch, lst["title"]) else "") + grade)
