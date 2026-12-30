@@ -290,6 +290,8 @@ for number, lines, want in [      # read in photos of live listings, 2026-12-24
     ("3/17", ["ULO-E76-725", "3/17#"], True), ("3/17", ["3/174"], True), ("3/17", ["3717"], True), ("3/17", ["3/17.01"], True), ("3/17", ["2006Pokemon/Nintendo", "30"], None),
     ("9/111", ["9/111*"], True), ("1/75", ["1/75★"], True), ("65/64", ["65/64★"], True), ("38/110", ["33/82"], False),
     ("No.196", ["No.196"], True), ("No.196", ["LV.45 #196"], None), ("No.059", ["No059"], True), ("SM191", ["SM191"], True), ("SM191", ["SM240"], None),
+    ("218/236", ["217/236"], False), ("218/236", ["2177236"], False), ("215/236", ["214/236"], False),           # (their regular full arts, 2026-12-28)
+    ("218/236", ["2l8/236"], True), ("218/236", ["2187236"], True), ("218/236", ["216/236"], True), ("218/236", ["217/236", "218/236"], True),
     ("OP05-119", ["Monkey.D.Luffy", "OP05-119"], True), ("ST10-006", ["ST10-006SR", "2"], True), ("144/BW-P", ["144/BW-p"], True), ("031/PLAY", ["031/PLAY"], True)]:
     check(f"{number}: {lines[-1]!r}", pc.number_on_card(number, lines), want)
 
@@ -314,6 +316,7 @@ for card, label, want in [
     ({"number": "ST26-005"}, ["CGC", "Adventure on KAMl's Island-ST26-005"], (True, "number on the label")),
     ({"number": "H4/H32"}, ["2003 POKEMON AQUAPOLIS", "#H4", "AZUMARILL-HOLO"], (True, "number on the label")),
     ({"number": "H11/H32"}, ["2003 POKEMON AQUAPOLIS", "#15", "HOUNDOOM"], (False, "the label says #15")),
+    ({"number": "H4/H32"}, ["2003 POKEMON AQUAPOLIS", "#4", "AZUMARILL", "MINT", "9"], (False, "the label says #4")),       # (the 4/147, no holo)
     ({"number": "105/115"}, ["2005 POKEMON EX UNSEEN FORCES", "#105"], (True, "number on the label")),
     ({"number": "237/SM-P", "language": "japanese"}, ["Pokemon(2018)Japanese", "Sun&MoonPromos-237/SM-P", "6165#16223"], (True, "number on the label")),
     ({"number": "237/SM-P", "language": "japanese"}, ["Pokemon (2018) Japanese", "Sun & Moon Promos - 238/SM-P"], (False, "the label says #238/SM-P")),
@@ -321,8 +324,18 @@ for card, label, want in [
     ({"number": "031/PLAY", "language": "japanese"}, ["Pokemon (2006) Japanese", "Play Promos - 031/PLAY"], (True, "number on the label")),
     ({"number": "OP05-119"}, ["2023 ONE PIECE", "#OP05-119", "GEM MT"], (True, "number on the label"))]:
     check(f"{card['number']}: {label}", pc.judge(card, label, None), want)
-check("the grade: only what is beyond doubt", [pc.label_grade(x) for x in (["GEM MT", "10", "PSA"], ["GEM MT", "10"], ["MINT", "9", "PSA"], ["NM-MT", "8", "PSA"], ["CGC", "GEM MINT", "10"], ["SGC", "GEM MT", "10"], ["10"], ["PSA"])],
+check("the grade: only what is beyond doubt", [pc.label_grade(x) for x in (["GEM MT", "10", "PSA"], ["GEM MT", "10"], ["MINT", "9", "PSA"], ["NM-MT", "8", "PSA"], ["SGC", "GEM MT", "10"], ["GEM MINT", "10"], ["10"], ["PSA"])],
       ["psa10", "psa10", "psa9", "other_graded", None, None, None, None])
+for label, want in [            # read on real slabs, 2026-12-30
+    (["2019POKEMONSM BLACK STAR", "#SM191", "FA/MEWTWO&MEW GX", "MINT", "TEAM UP", "9", "PA"], "psa9"),
+    (["CGC", "CERTIFIED GUARANTY COMPANY", "Mega Gengar ex", "GEMMINT", "Pokemon (2026)", "10", "Ascended Heroes-284/217", "6245383006"], "cgc10"),
+    (["CGC", "CERTIFIED GUARANTY COMPANY", "Azumarill", "MINT", "Pokémon (2003)", "9", "Aquapolis - H4/H32", "Holo"], "other_graded"),
+    (["CGCUNIVERSAL GRADE", "Timeless Celebi", "Gem Mint", "Pokemon(2007)Japanese", "9.5", "Holo", "Centering", "Surface", "Corners", "Edges", "9.5", "10"], "other_graded"),
+    (["CGC UNIVERSAL GRADE", "Espeon", "Ex/NM", "Pokemon(2001)", "Holo", "Surface", "Corners", "Edges", "Centering", "6.5", "8.5"], None),       # (only the parts' grades)
+    (["B", "2026MEGA EVOLUTION", "9.5", "DELTAREIGN", "CENTERING9", "CORNERS 10", "GEMMINT", "BECKETT", "EDGES", "9.5", "SURFACE", "9.5"], "bgs9.5"),
+    (["2026MEGA EVOLUTION", "9", "ASCENDED HEROES", "#284 MEGA GENGAR EX SIR", "CENTERING 8.5 CORNERS 9.5", "MINT", "EDGES", "9.5SURFACE 10"], "other_graded"),
+    (["B", "2007POKEMON PROMOS", "10", "TIMELESSCELEBI", "PRISTINE", "CENTERING 9.5", "CORNERS", "10", "BECKETT?"], "bgs10")]:
+    check(f"...{want}: {' '.join(label)[:60]}", pc.label_grade(label), want)
 
 print("== the language it is printed in ==")
 check("by its words", [pc.language(x) for x in (["weakness", "resistance", "retreat"], ["Schwäche", "Resistenz", "Rückzug"], ["NIV.45", "Faiblesse", "Retraite"], ["弱点", "抵抗力", "相手のポケモン"], ["抵抗力", "+20"], ["弱点", "+20"], ["180", "HP"])],
@@ -396,7 +409,7 @@ else:
     np.savez_compressed(refs_file, **{f"{k}/{n}": v for k, img in (("one", real), ("two", other)) for n, v in photo_refs.describe(img, photo_refs.BOXES["full"]).items()})
     refs = pc.load_refs(refs_file)
     check("the artwork is stored as numbers", sorted(refs), ["one", "two"])
-    ok("...no picture in the file", set(refs["one"]) == {"points", "desc", "size", "box"} and refs["one"]["desc"].shape[1] == 128)
+    ok("...no picture in the file", set(refs["one"]) == {"points", "desc", "size", "box", "tint"} and refs["one"]["desc"].shape[1] == 128 and refs["one"]["tint"].shape == (8, 6, 2))
     PICS, CARDS2 = {}, {"One 232/091": {"art": "one", "number": "232/091", "language": "english"}}
     _fetch = pc.fetch
     pc.fetch = lambda url, size: None if url not in PICS else (lambda im, f: cv2.resize(im, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1 else im)(PICS[url], size / max(PICS[url].shape[:2]))
@@ -445,6 +458,17 @@ else:
     check("a foil border and a yellow one", [(see(photo(x), _foil)["watch"], see(photo(x), _foil)["why"]) for x in (glitter, real)],
           [("One 232/091", "foil border"), (None, "yellow border: the regular print")])
     check("...in odd light: can't tell", see(photo(card(1, EN, border=(90, 160, 60))), _foil)["why"], "border unclear")
+    gilt = (cv2.cvtColor(real, cv2.COLOR_BGR2GRAY)[..., None] * np.float32([.35, .8, 1])).astype(np.uint8)       # (gold, with the same shapes and text)
+    warm = (real * np.float32([.55, .85, 1])).astype(np.uint8)
+    r = see(photo(gilt))
+    check("a gold-coloured copy, with the right number on it", (r["watch"], r["sure"], r["other"], r["why"]), (None, False, True, "a gold-coloured copy"))
+    check("...the real card in the light of a lamp isn't one", (see(photo(warm))["watch"], see(photo(warm))["sure"]), ("One 232/091", True))
+    check("...nor is a slab", see(photo(gilt, LOW, SLAB), graded=True)["watch"], "One 232/091")
+    _refs, refs = refs, {"one": {**refs["one"], "tint": pc.tint(gilt)}}
+    check("...nor a card that is golden itself", see(photo(gilt))["watch"], "One 232/091")
+    refs = {"one": {**_refs["one"], "tint": None}}
+    check("...and without its colours on file it can't be told", see(photo(gilt))["watch"], "One 232/091")
+    refs = _refs
     check("a photo that can't be loaded", pc.look("nowhere", CARDS2, refs, False), {"error": "photo not loaded"})
     pc.fetch = _fetch
     check("only eBay's own pictures are loaded", (pc.load("https://example.com/s-l1600.jpg", 640), pc.load(None, 640), pc.load("https://i.ebayimg.com.example.com/s-l1600.jpg", 640)), (None, None, None))
@@ -486,6 +510,7 @@ else:
     refs = pc.load_refs()
     missing = [a for w in REAL["watches"] for a in pc._list(w["photo"]["art"]) if a not in refs]
     check("every artwork named in config.json is there", missing, [])
+    check("...with the card's colours", [k for k, r in refs.items() if r["tint"] is None or r["tint"].shape != (8, 6, 2) or r["tint"].std() < 3], [])
     ok("...with enough detail to recognise it", all(len(r["points"]) >= 250 and len(r["points"]) == len(r["desc"]) for r in refs.values()), {k: len(r["points"]) for k, r in refs.items() if len(r["points"]) < 250})
     _own = {k: pc.place(r, (r["points"], r["desc"]), r["size"]) for k, r in refs.items()}
     ok("...each recognises itself", all(p and p["points"] >= 250 and p["cells"] >= 18 for p in _own.values()), {k: p and (p["points"], p["cells"]) for k, p in _own.items() if not p or p["points"] < 250 or p["cells"] < 18})

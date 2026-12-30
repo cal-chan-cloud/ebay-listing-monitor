@@ -9,6 +9,9 @@ Watches eBay for matching cards and posts a Discord notification when:
   **asking** prices, and the alert says "below asking". See
   [Market price & below-market deals](#market-price--below-market-deals).
 
+A listing **20% or more below market** @mentions you, whatever the card ([rules](#an-mention-from-20-below-market)),
+and so does one under a card's own price target (`price_alerts`).
+
 A listing whose title doesn't name the card ("mew psa 10") is recognised by its **photo**: see
 [Photo check](#photo-check).
 
@@ -271,7 +274,9 @@ What changes with the API:
   listing itself is ahead of eBay's search, so its own price counts: if that isn't under the target (any
   more), there is no @mention, and it is looked up again after 15 min if the search still shows the old one.
   The ping links PSA's page for the certificate number, warns when title and details disagree on the grade
-  or the details name another card number, and says "PROBABLY GONE" when none is left.
+  or the details name another card number, and says "PROBABLY GONE" when none is left. A listing far below market
+  is looked up the same way, and what speaks against it costs it the @mention
+  ([rules](#an-mention-from-20-below-market)).
 - **Seller feedback** (score and percentage, no name) is shown in the ping, with a warning under 10
   ratings or 95% on anything from $100. It is only shown, never stored.
 - **Auctions with Buy It Now** count as Buy It Now at that price, labelled "until the first bid".
@@ -292,6 +297,11 @@ first photo (`photo_check.py`), in two steps:
 2. **Which print is it?** Other languages and reprints share an artwork, so the slab's label or the bottom
    of a raw card is read: card number, language and, on a label, the grade.
 
+An ungraded card that has the right shapes but is **gold all over** is a copy (of ten cheap "Magikarp & Wailord 161/181"
+on 2026-12-30, seven were, most with that number on them and no word of it in the title). It is told by its colours: more
+than 40% golden, and not in the pattern of the real card's. In 1,662 photos of all 43 cards that found the ten such
+copies and nothing else.
+
 All of it runs on the machine the monitor runs on; the photos come from eBay's picture server, which needs
 none of the daily searches. `photo_refs.npz` holds numbers that describe each artwork, no pictures. Of a
 listing, only its number, the card, the grade and what decided it are kept (`seen.db`, table `photos`).
@@ -308,7 +318,8 @@ listing, only its number, the card, the grade and what decided it are kept (`see
   silently.
 - **Checks the photo before a ping** that a title set off. A price-target ping says "📷 The photo shows this
   card", and any ping warns when the photo shows another card, another language or a slab with another
-  grade. Nothing is held back because of a photo; a price-target ping waits 6 s for it at most.
+  grade. No ping is held back because of a photo (it waits 6 s for it at most), but a listing far below market
+  comes without the @mention then.
 
 **Where such listings come from** (besides the group searches): a *photo search* for everything new among
 eBay's single cards from $100 up (`photo_min_price`), whatever the title says, every 10 min; and a *picture
@@ -696,6 +707,29 @@ with the key in the environment, prints what every card is compared with.
   small for a price-drop alert, takes it below market; never because the market price moved.
 
 Tune in `config.json`: `below_market_pct`, `below_market_floor` (both per-watch overridable).
+
+### An @mention from 20% below market
+
+`mention_below_market_pct` (20; 0 = off; per-watch overridable) @mentions `notify_user` for every new listing and
+every price cut that far under the market price of its printing, condition or grade: "🔥 $400.00 · 26% below market ·
+Ungraded / Raw · ...". The percentage is the rounded one that the ping shows. The `price_alerts` work as before, next
+to it. A listing that far under is looked up on eBay and in its photo first. It still pings, but without the @mention
+and with the reason, when
+
+- the photo shows another card, another language or another grade;
+- nothing is left of it, or the title of an ungraded copy reads like a gold-coloured or fan-made one (the photo check
+  finds the gold ones whose title doesn't);
+- the photo doesn't confirm it (number or label not readable) **and** it costs under half of market
+  (`below_market_floor`), or only eBay's own data say which card or grade it is, or they contradict the title. Of 95
+  such listings looked at on 2026-12-30, those under half of market were nearly all other cards, except where the
+  photo showed the right number;
+- the card has had 8 of them within 24 hours: then it is more likely the market price that is wrong.
+
+Never @mentioned: a copy whose condition isn't known, one in worse condition than the market price is for, one that is
+only compared with asking prices, and a listing that was already up when the market price rose. A "1st Edition" that
+costs no more than a near mint Unlimited copy is compared with the Unlimited price, and the ping says to look for the
+stamp: none of the four such listings seen had one. A price cut is said once. A seller with under 10 ratings is marked "NEW SELLER". Price cuts of cards without a price target are only seen
+by the full passes, so they can take up to 2.5 h (5 h at night).
 
 **Asking-price fallback settings:**
 - `ask_percentile` (default `25`) — which percentile of active asking prices is the

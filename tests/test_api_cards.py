@@ -239,10 +239,12 @@ _r = m.active_asking_reference([L(item(i, "Rayquaza VMAX 218/203", 1000)) for i 
                                + [{**L(item(i, "Rayquaza VMAX 218/203", 100, slab=("PSA", "10"))), "item_id": I(i)} for i in range(50, 60)],
                                {"name": "R", "require": ["218/203"]}, {"ungraded"}, grade_of=lambda x: m.listing_grade(x, db, ask=False)[0])
 check("slabs don't lower the raw asking price", _r, {"ungraded": 1000.0})
-m.API["used"], m.API["reset"] = 4700, m._api_next_reset()
+m.API["used"], m.API["reset"] = 4901, m._api_next_reset()
 EB.stock.append(item(31, "Rayquaza VMAX holo", slab=("PSA", "10")))
 _by[I(31)], _n = L(EB.stock[-1]), len(EB.details)
-check("the day's last calls are kept for searches", (G(31), len(EB.details) - _n), ((None, "details"), 0))
+check("the day's very last calls aren't spent on item details", (G(31), len(EB.details) - _n), ((None, "details"), 0))
+m.API["used"] = 4760
+check("...but those are still read when the searches have used up theirs", (m.api_calls_left() < 0, G(31), len(EB.details) - _n), (True, ("psa10", "details"), 1))
 m.API["used"] = 0
 
 print("== a day with the card ==")

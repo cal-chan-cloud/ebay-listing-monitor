@@ -57,6 +57,13 @@ check("BGS Gem Mint 9.5", m.classify_grade("Charizard BGS Gem Mint 9.5"), "bgs9.
 check("BGS Pristine 10", m.classify_grade("Charizard BGS Pristine 10"), "bgs10")
 check("Beckett Black Label 10", m.classify_grade("Espeon Beckett Black Label 10"), "bgs10")
 check("BGS GEM MT 9.5", m.classify_grade("Lugia BGS GEM MT 9.5"), "bgs9.5")
+check("the grade for a part of the card isn't the slab's", [m.classify_grade(t) for t in (          # (pinged as a BGS 10, 2026-12-28)
+    "Mega Gengar ex SIR 284/217 BGS 9 MINT Beckett 10 Surface", "Mega Gengar BGS 9.5 Beckett 10 Surface", "Mega Gengar BGS 10 Pristine 9.5 centering")],
+      ["other_graded", "bgs9.5", "bgs10"])
+check("what it might get if graded isn't its grade", [m.classify_grade(t) for t in (                 # (pinged as a PSA 10, 2026-12-28)
+    "Blastoise & Piplup GX Alt Full Art 215/236 if graded 100% PSA 10-9", "Mew ex 232/091 NM if it is graded PSA 10", "Mew ex 232/091 PSA 10-9",
+    "Lugia PSA 10 - 9/111 Neo Genesis", "Lugia PSA 10-9/111", "Mew ex PSA 10 - 9 pop report", "Mew ex PSA 10, graded 2024")],
+      ["ungraded", "ungraded", "ungraded", "psa10", "psa10", "psa10", "psa10"])
 check("Beckett Graded 10 lot stays other", m.classify_grade("Beckett Graded 10 Cards Lot"), "other_graded")
 check("PSA 10", m.classify_grade("PSA 10 Luffy ST26-005"), "psa10")
 check("PSA 100 not PSA10", m.classify_grade("Lot of PSA 100 Luffy"), "other_graded")
@@ -159,6 +166,8 @@ ok("en keeps unknown", m.passes_language("Luffy ST26-005 Foil", "english"))
 _la = "2026 POKEMON LATIN AMERICAN ASC LA-ASCENDED HEROES #284 MEGA GENGAR EX PSA 10"      # (Spanish; pinged 2026-12-26)
 ok("PSA's 'Latin American' print isn't the English card", not m.passes_language(_la, "english") and m.passes_language(_la, "any"))
 ok("...the same label for the English print is", m.passes_language("2026 POKEMON ASC EN-ASCENDED HEROES #284 MEGA GENGAR EX PSA 10", "english"))
+ok("...nor are the Indonesian and Thai ones", not any(m.passes_language(t, "english") for t in (
+    "Mewtwo & Mew GX SM191 TAG TEAM Promo Holo 270 HP English Pokémon TCG Indonesian!", "2024 Pokemon SV4a Indonesia Mew EX PSA 10", "2023 POKEMON THAI SV2A #205 MEW EX PSA 10")))
 ok("en drops japanese", not m.passes_language("Luffy Japanese", "english"))
 ok("any keeps japanese", m.passes_language("Luffy Japanese", "any"))
 # enumerated/negated language run must NOT flip an English card to a foreign language

@@ -42,7 +42,7 @@ def describe(picture, box):
     order = sorted((rank, r, i) for c in cells.values() for rank, (r, i) in enumerate(sorted(c)))
     pick = [i for _, _, i in order[:KEEP]]
     return {"points": np.float32([points[i].pt for i in pick]), "desc": np.clip(np.round(desc[pick]), 0, 255).astype(np.uint8),
-            "size": np.int32([h, w]), "box": np.float32(box)}
+            "size": np.int32([h, w]), "box": np.float32(box), "tint": np.round(pc.tint(picture)).astype(np.int8)}
 
 
 def read_all(path):

@@ -43,6 +43,7 @@ MIN_POINTS, MIN_CELLS = 12, 7         # the artwork may be there: the text decid
 SURE_POINTS, SURE_CELLS = 30, 10      # ...beyond doubt: enough when the number can't be read
 MIN_CARD = 0.2           # the card's height as a share of the photo's: smaller = a binder page or a pile
 YELLOW, COLOURS = 0.3, 28     # a foil border: less yellow than this, and hues spread wider than this
+GOLD, PATTERN = 0.4, 0.55     # a gold-coloured copy: more golden than this, and colours that follow the real card's less than this
 PHOTO_HOST = re.compile(r"https://i\.ebayimg\.com/", re.IGNORECASE)
 
 _SESSION = requests.Session()
@@ -84,13 +85,15 @@ def features(img, longest=LOOK_SIZE, n=FEATURES):
 
 
 def load_refs(path=REFS_PATH):
-    """{key: {"points", "desc", "size": (height, width), "box": the artwork's place, in card widths / heights}}"""
+    """{key: {"points", "desc", "size": (height, width), "box": the artwork's place, in card widths / heights, "tint":
+    the whole card's colours (see tint) or None}}"""
     out = {}
     with np.load(path) as z:
         for key in sorted({n.split("/")[0] for n in z.files}):
             h, w = (int(x) for x in z[f"{key}/size"])
             out[key] = {"points": z[f"{key}/points"].astype(np.float32), "desc": _root(z[f"{key}/desc"]),
-                        "size": (h, w), "box": tuple(float(x) for x in z[f"{key}/box"])}
+                        "size": (h, w), "box": tuple(float(x) for x in z[f"{key}/box"]),
+                        "tint": z[f"{key}/tint"].astype(np.float32) if f"{key}/tint" in z.files else None}
     return out
 
 
@@ -163,11 +166,37 @@ def read_part(img, H, size, box, width):
     return [str(t[1]).strip() for t in found or [] if str(t[1]).strip()]
 
 
+def straight(img, H, size, wide, high):
+    """The card cut out of the photo, seen straight on."""
+    h, w = size
+    return cv2.warpPerspective(img, np.diag([wide / w, high / h, 1.0]) @ np.linalg.inv(H), (wide, high), flags=cv2.INTER_AREA)
+
+
+def tint(card):
+    """The colours of a whole card (without its brightness: Lab's a and b) in 8 rows of 6 cells."""
+    card = cv2.resize(card, (150, 210), interpolation=cv2.INTER_AREA)
+    return cv2.cvtColor(cv2.resize(card.astype(np.float32) / 255, (6, 8), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2LAB)[:, :, 1:]
+
+
+def golden(img, H, ref):
+    """Is this a gold-coloured copy? They are sold as the real card, some with its number on them, and the artwork's
+    shapes are the same. Mostly golden AND not in the pattern of the real card's colours: of 1,662 photos of all 43 cards
+    these were the ten such copies and nothing else (2026-12-30). One alone isn't enough: some real cards are golden, and
+    glare or coloured light changes the pattern."""
+    if ref.get("tint") is None:
+        return False
+    card = straight(img, H, ref["size"], 150, 210)
+    hue, colour, light = cv2.cvtColor(card, cv2.COLOR_BGR2HSV).reshape(-1, 3).astype(int).T
+    if ((hue >= 12) & (hue <= 34) & (colour >= 70) & (light >= 60)).mean() < GOLD:
+        return False
+    a, b = (x.reshape(-1, 2) - x.reshape(-1, 2).mean(axis=0) for x in (tint(card), ref["tint"]))
+    return bool((a * b).sum() < PATTERN * np.sqrt((a ** 2).sum() * (b ** 2).sum()))
+
+
 def foil_border(img, H, size):
     """Is the card's border foil (a reverse holo of 2002) instead of yellow? None: neither, in odd light."""
-    h, w = size
-    wide, high = 300, int(300 * h / w)
-    card = cv2.warpPerspective(img, np.diag([wide / w, high / h, 1.0]) @ np.linalg.inv(H), (wide, high), flags=cv2.INTER_AREA)
+    wide, high = 300, int(300 * size[0] / size[1])
+    card = straight(img, H, size, wide, high)
     border = np.zeros((high, wide), bool)
     border[5:-5, 5:-5] = True
     border[12:-12, 12:-12] = False
@@ -222,9 +251,12 @@ def _apart(a, b):
 
 def number_on_card(printed, lines):
     """Do the lines read at the bottom of a card give this number ("232/091", "SM191", "H11/H32", "No.196", "OP05-119",
-    "031/PLAY")? True (a character or two misread is all right), False: they give another one, None: can't tell."""
+    "031/PLAY")? True (a character or two misread is all right, unless that makes it the number of the card before or
+    after it in the set: 217/236 is the regular print of 218/236), False: they give another one, None: can't tell."""
     first, _, rest = (_code(x) for x in printed.partition("/"))
     want, other = first + rest, None
+    beside = {str(int(first) + d).zfill(len(first)) for d in (-1, 1)} if first.isdigit() and rest.isdigit() else set()
+    beside = {n + between + rest for n in beside for between in ("", "1", "7")}           # (a "/" may be read as 1 or 7)
     slack = 0 if len(want) < 5 else 1 if len(want) == 5 else 2
     for token in (t for line in lines for t in _TOKEN.findall(line)):
         parts = re.split(r"\s*[/\\]\s*", token)
@@ -232,6 +264,9 @@ def number_on_card(printed, lines):
         if len(parts) == 2 and rest.isdigit():         # "347/190SAR": the rarity isn't part of the number
             parts[1] = re.sub(r"(?<=\d)[A-Z]+$", "", parts[1])
             token = "/".join(parts)
+        if code in beside or _code(token) in beside:
+            other = token
+            continue
         if len(parts) == 2 and rest and all(1 <= len(_code(x)) <= 4 for x in parts):
             a, b = _apart(_code(parts[0]), first), _apart(_code(parts[1]), rest)
             if a + b <= 1:
@@ -249,7 +284,7 @@ def number_on_label(card, lines):
     want = set()
     for n in _list(card["number"]) + _list(card.get("label") or []):
         first = str(n).partition("/")[0]
-        tail = re.search(r"\d+$", first)
+        tail = re.search(r"\d+$", first) if not re.match(r"H\d", first) else None       # ("#4" is the other Azumarill, not H4)
         want |= {_code(str(n)), _code(first)} | ({str(int(tail.group()))} if tail else set())
     given = [next(filter(None, m.groups())) for m in _LABEL_NUM.finditer(" | ".join(lines))]
     if any(_code(g) in want or re.sub(r"^0+(?=.)", "", _code(g)) in want for g in given):
@@ -272,19 +307,26 @@ def language(lines):
     return best if hits[best] >= (1 if best == "english" else 2) or (hits[best] and not hits["english"]) else None
 
 
+_PARTS = re.compile(r"CENTER|CORNER|SURFACE|\bEDGE", re.IGNORECASE)          # Beckett's and CGC's grades for parts of the card
+
+
 def label_grade(lines):
-    """The grade bucket a slab's label shows, if it does so beyond doubt: "GEM MT" is PSA's wording for its 10."""
+    """The grade bucket a slab's label shows, None if it can't be told: the first line that is only a number, above the
+    grades for the card's parts. (Of 939 real labels it read 853, each with the right number: 2026-12-30.)"""
     text = " | ".join(lines).upper()
-    if re.search(r"CGC|BECKETT|BGS|SGC|\bTAG\b|\bACE\b|ARS\b", text):
+    if re.search(r"SGC|\bTAG\b|\bACE\b|ARS\b", text):
         return None
-    grade = next((x for x in lines if re.fullmatch(r"10|[1-9](?:\.5)?", x.strip())), None)
-    joined = re.search(r"(?:GEM\s*MT|MINT|NM-?\s*MT|\bEX\b|\bNM\b)\W{0,3}(10|[1-9](?:\.5)?)\b", text)
-    grade = grade or (joined.group(1) if joined else None)
-    if grade == "10" and re.search(r"GEM\s*MT", text):
-        return "psa10"
-    if "PSA" in text and grade and grade != "10":
-        return "psa9" if grade == "9" else "other_graded"
-    return None
+    parts = next((i for i, x in enumerate(lines) if _PARTS.search(x)), None)
+    who = "cgc" if "CGC" in text else "bgs" if parts is not None or re.search(r"BECKETT|BGS", text) else "psa"
+    grade = next((x.strip() for x in lines[:parts] if re.fullmatch(r"10|[1-9](?:\.5)?", x.strip())), None)
+    if who != "psa":
+        return None if not grade else who + grade if who + grade in ("bgs10", "bgs9.5", "cgc10") else "other_graded"
+    if not grade:
+        joined = re.search(r"(?:GEM\s*MT|MINT|NM-?\s*MT|\bEX\b|\bNM\b)\W{0,3}(10|[1-9](?:\.5)?)\b", text)
+        grade = joined and joined.group(1)
+    if not grade or (grade == "10" and not re.search(r"GEM\s*MT", text)):          # PSA's wording for its 10
+        return None
+    return {"10": "psa10", "9": "psa9"}.get(grade, "other_graded")
 
 
 def judge(card, label, foot):
@@ -385,6 +427,8 @@ def look(url, cards, refs, graded=None):
     label = read_part(large, p["H"], size, LABEL, 1000) if graded or (0 < x < large.shape[1] and 0 < y < large.shape[0]) else None
     if label and not graded and not _SLAB.search(" ".join(label)):
         label = None
+    if not label and golden(small, found[art]["H"], refs[art]):
+        return {**out, "other": True, "why": "a gold-coloured copy"}
     foot, strong = None, p["points"] >= SURE_POINTS and p["cells"] >= SURE_CELLS
     for name in same:
         card = cards[name]

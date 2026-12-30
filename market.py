@@ -35,15 +35,17 @@ GRADES = {"psa10": ("psa", "10"), "psa9": ("psa", "9"), "bgs10": ("bgs", "10"), 
 
 # Is a price in line with what the card goes for on eBay? Asking prices only give a rough idea: sellers ask more than
 # they get, and the cheapest quarter of an old card's copies are worn ones. So: a condition's usual share of that
-# quarter's price, and wide limits. Measured on 44 cards and 2,900 live listings (2026-12-26).
+# quarter's price, and wide limits. Measured on 44 cards and 2,900 live listings (2026-12-26). The average of an ungraded
+# card's sales may rest on a single one, hence a lower limit for it: one near mint Rayquaza EX for $670 outvoted
+# TCGplayer, and every copy looked like half price (2026-12-30; of 141 prices it changes 3).
 ASK_SHARE = {"near_mint": 1.3, "lightly_played": 0.95, "moderately_played": 0.7, "heavily_played": 0.5, "any": 1.2}
-FITS_ASKS, FITS_SALES, FITS_GRADED = (0.4, 2.2), (0.55, 1.8), (0.5, 2.0)
+FITS_ASKS, FITS_SOLD, FITS_SALES, FITS_GRADED = (0.4, 2.2), (0.4, 1.5), (0.55, 1.8), (0.5, 2.0)
 
 # price, "tcgplayer" or "sold", what the price stands for, and whether it is a fair comparison: `fair` is False when
 # the price is for copies in a better condition than this one, or this one's condition isn't known.
 Quote = namedtuple("Quote", "price kind note fair")
 
-CARDS = {}                       # watch name -> {printing: {"tcg": {condition: price}, "low": .., "sold": ..}}
+CARDS = {}                       # watch name -> {printing: {"tcg": {condition: price}, "low": .., "day": .., "sold": ..}}
 STATE = {"next": 0.0, "source": None, "refused": False}
 
 _FIRST_ED = re.compile(r"(?<!not )(?<!non )(?<!non-)\b(?:1st|first)[\s-]*ed(?:ition|n)?\b", re.IGNORECASE)
@@ -132,7 +134,7 @@ def _tcgplayer(card, condition, ask):
     own = card["tcg"].get(condition)
     if not own:
         return None
-    proofs = _averages(card, condition, _asked(condition, ask), FITS_ASKS) if condition != "any" else []
+    proofs = _averages(card, condition, _asked(condition, ask), FITS_SOLD) if condition != "any" else []
     limits = FITS_SALES if proofs else FITS_ASKS
     proofs = proofs or [p for p in [_asked(condition, ask)] if p]
     if not proofs:
@@ -148,16 +150,17 @@ def _tcgplayer(card, condition, ask):
     return best if _within(best[0], proof, limits) else None
 
 
-def _upto(day):
-    return f"average of sales up to {day:%b} {day.day}"
+def _dated(kind, day):
+    """How recent a price is, for the ping: ["updated Dec 29"], or [] if that isn't known."""
+    return [f"{'average of sales up to' if kind == 'sold' else 'updated'} {day:%b} {day.day}"] if day else []
 
 
 def _raw(card, condition, ask):
-    """(price, kind, the condition it is for, last sale) for ungraded copies in one condition, or None."""
+    """(price, kind, the condition it is for, its day) for ungraded copies in one condition, or None."""
     found = _tcgplayer(card, condition, ask)
     if found:
-        return found[0], "tcgplayer", found[1], None
-    sales = _sales(card, condition, _asked(condition, ask), FITS_ASKS)
+        return found[0], "tcgplayer", found[1], card.get("day", {}).get(found[1])
+    sales = _sales(card, condition, _asked(condition, ask), FITS_SOLD)
     return sales and (sales[0], "sold", condition, sales[1])
 
 
@@ -177,11 +180,12 @@ def quote(watch, title, grade, condition=None, asks=None):
         raw = card["tcg"].get("near_mint")
         if not found or (not ask and raw and found[0] < 0.6 * raw):      # a top grade for less than a raw copy
             return None
-        return Quote(found[0], "sold", _upto(found[1]), True)
+        return Quote(found[0], "sold", ", ".join(_dated("sold", found[1])), True)
     edition = [] if not two_printings(watch) else ["1st Edition" if first else "Unlimited"]
     if "any" in card["tcg"]:                                             # tcgcsv.com: one price per printing
         found = _tcgplayer(card, "any", ask)
-        return found and Quote(found[0], "tcgplayer", ", ".join(edition + ["not split by condition"]), condition == "near_mint")
+        return found and Quote(found[0], "tcgplayer", ", ".join(edition + ["not split by condition"] + _dated("tcgplayer", card.get("day", {}).get("any"))),
+                               condition == "near_mint")
     at = CONDITIONS.index(condition or "near_mint")
     # A worse copy isn't worth more than a better one: where the prices say so, the higher one is the older one.
     better = [x for x in (_raw(card, c, ask) for c in CONDITIONS[at::-1]) if x]
@@ -190,7 +194,7 @@ def quote(watch, title, grade, condition=None, asks=None):
     if not found:
         return None
     price, kind, of, day = found
-    note = edition + [of.replace("_", " ")] + ([_upto(day)] if day else [])
+    note = edition + [of.replace("_", " ")] + _dated(kind, day)
     return Quote(price, kind, ", ".join(note) + ("" if condition else " (this copy's condition isn't known)"),
                  condition is not None and at <= CONDITIONS.index(of))
 
@@ -200,8 +204,9 @@ def quote(watch, title, grade, condition=None, asks=None):
 # ---------------------------------------------------------------------------
 
 def _day(text):
+    """The day a price is from. A time is in UTC: the day it was on the US West Coast, where the owner reads it."""
     try:
-        return date.fromisoformat(str(text)[:10])
+        return date.fromisoformat(str(text)) if len(str(text)) <= 10 else (datetime.fromisoformat(str(text)[:19]) - timedelta(hours=8)).date()
     except ValueError:
         return None
 
@@ -224,7 +229,7 @@ def _card(prices):
     sold = {c: _sold((raw.get(c) or {}).get("ebay")) for c in CONDITIONS}
     sold.update({g: _sold(((graded.get(a) or {}).get(b) or {}).get("ebay")) for g, (a, b) in GRADES.items()})
     return {"tcg": {c: float(t["market"]) for c, t in tcg.items()}, "low": {c: t.get("low") for c, t in tcg.items()},
-            "sold": {k: v for k, v in sold.items() if v}}
+            "day": {c: _day(t["last_price_update"]) for c, t in tcg.items()}, "sold": {k: v for k, v in sold.items() if v}}
 
 
 def _get(url, tries=3, **kw):
@@ -278,7 +283,7 @@ def _from_csv(cards, load, save):
         if not _recent(_day(kept.get("day")), CSV_MAX_DAYS):
             raise
     prices = kept["prices"]
-    return {name: {p: {"tcg": {"any": float(v)}, "low": {}, "sold": {}} for p in m["printings"]
+    return {name: {p: {"tcg": {"any": float(v)}, "low": {}, "day": {"any": _day(kept["day"])}, "sold": {}} for p in m["printings"]
                    for v in [prices.get(f"{m['tcgplayer'].rpartition('/')[2]}/{p}")] if v} for name, m in cards.items()}
 
 

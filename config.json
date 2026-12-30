@@ -1,6 +1,6 @@
 {
   "discord_webhook_url": "",
-  "_notify_user_note": "Discord user id @mentioned on notices that need action (HEALTH DOWN, scans failing, watch error, and the watchdog's alerts); all-clear notices stay silent.",
+  "_notify_user_note": "Discord user id @mentioned on copies far under market (mention_below_market_pct) and on notices that need action (HEALTH DOWN, scans failing, watch error, and the watchdog's alerts); all-clear notices stay silent.",
   "notify_user": "209187722575872000",
   "_cadence_note": "Passes run back to back (2026-10-18): poll_interval_seconds is the pause after a full pass ends (0: none), priority_interval_seconds the gap between per-watch rounds of the price-target watches (0: off; sweeps cover them). The request rate is set by min_request_interval_seconds alone; ~40-50% of searches from a GitHub runner draw a retried 403, so a search costs ~4-6 s, a full pass ~6-8 min and a priority round ~1 min. Since 2026-10-18 the price-target watches are covered by priority sweeps every 30 s instead of per-watch priority rounds (priority_interval_seconds 0).",
   "poll_interval_seconds": 0,
@@ -13,6 +13,8 @@
   "price_drop_pct": 5,
   "price_drop_min": 1,
   "below_market_pct": 5,
+  "_mention_below_market_note": "@mention notify_user for every ping (new listing or price cut) whose price is at least this % under the card's market price, any card and grade (owner's request, 2026-12-30; before, only the price_alerts did). Market price: TCGplayer's for ungraded copies in the same condition, eBay's recent sales for graded ones, loaded with every run segment (about every 2 hours); never what other sellers ask. Not @mentioned (the ping says why): a photo or item details that show another card or grade, a listing that is gone, and, unless the photo confirms the card, one under below_market_floor x market or one that only eBay's catalogue number identifies. 0 = off; a watch may have its own number.",
+  "mention_below_market_pct": 20,
   "below_market_floor": 0.5,
   "allowed_regions": ["US", "CA"],
   "allow_unknown_region": false,
