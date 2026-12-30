@@ -156,6 +156,7 @@ class Ebay:
     def reset(self):
         self.web, self.tokens, self.searches, self.quota_reads, self.sent, self.details = 0, 0, 0, 0, [], []
         self.used, self.day = 0, None
+        self.stuck = None                     # (count, reset): what its usage service says instead of today's numbers
 
     def find(self, q):
         groups = [g.lower().split(",") for g in re.findall(r"\(([^)]*)\)", q)]
@@ -210,8 +211,9 @@ class Ebay:
         if "rate_limit" in url:
             self.quota_reads += 1
             at = reset.strftime("%Y-%m-%dT%H:%M:%S.000Z")
-            rate = {"count": self.used, "limit": self.quota, "remaining": max(0, self.quota - self.used),
-                    "reset": at, "timeWindow": 86400}
+            count, until = self.stuck or (self.used, reset)
+            rate = {"count": count, "limit": self.quota, "remaining": max(0, self.quota - count),
+                    "reset": until.strftime("%Y-%m-%dT%H:%M:%S.000Z"), "timeWindow": 86400}
             bulk = {"count": 0, "limit": 5000, "remaining": 5000, "reset": at, "timeWindow": 86400}
             return Resp(200, {"rateLimits": [{"apiContext": "buy", "apiName": "browse", "apiVersion": "v1", "resources": [
                 {"name": "buy.browse", "rates": [rate]}, {"name": "buy.browse.item.bulk", "rates": [bulk]}]}]})

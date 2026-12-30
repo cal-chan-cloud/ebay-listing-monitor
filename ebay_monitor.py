@@ -1396,7 +1396,10 @@ def _api_read_quota():
             for rate in res.get("rates") or []:
                 if int(rate.get("timeWindow") or 0) < 86400 or not int(rate.get("limit") or 0):
                     continue
-                row = (int(rate["limit"]), int(rate.get("remaining") or 0), _parse_utc(rate.get("reset") or ""))
+                at = _parse_utc(rate.get("reset") or "")
+                if at and at <= datetime.now(timezone.utc):
+                    continue                  # a day that is over: these numbers can hang for hours (2026-12-30)
+                row = (int(rate["limit"]), int(rate.get("remaining") or 0), at)
                 if best is None or row[1] < best[1]:
                     best = row
     return best

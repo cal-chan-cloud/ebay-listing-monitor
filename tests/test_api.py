@@ -176,6 +176,19 @@ ok("one key without the other is reported (and the API stays off)",
    any("only EBAY_CLIENT_ID is set" in w for w in _warn(REAL)) and not m.api_enabled())
 keys()
 
+# eBay's usage service can hang on yesterday's numbers for hours after a reset (2026-12-30: 4,520 of 5,000 still at 12:40 UTC). Every
+# segment then started counting from zero: such a day would have run out of calls before midnight, with a false alarm.
+_db = fresh_db("stuck")
+restart(stuck=(4520, m._api_next_reset() - timedelta(days=1)))
+m.meta_set(_db, "api_usage", json.dumps({"reset": m._api_next_reset().isoformat(), "used": 265, "limit": 5000}))
+quiet(m.api_sync_quota, _db, real)
+check("eBay's numbers for a day that is over: a segment goes on from the monitor's own count",
+      (m.API["used"], m.API["reset"], EB.quota_reads), (265, m._api_next_reset(), 1))
+EB.stuck = (700, m._api_next_reset())
+quiet(m.api_sync_quota, _db, real)
+check("...today's count, once they are higher", m.API["used"], 700)
+_db.close()
+
 # (one watch per grouped search: the same number of searches, a tenth of the matching work)
 SLIM = {**REAL, "sweeps": [{**s, "watches": s["watches"][:1]} for s in REAL["sweeps"]]}
 check("(the slimmed config makes the same searches)", [len(m.scan_tasks(m.effective_config(c))) for c in (REAL, SLIM)], [11, 11])
