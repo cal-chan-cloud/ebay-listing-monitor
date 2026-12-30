@@ -399,7 +399,13 @@ check("the real config: on for every card, and somebody to @mention", (REAL["men
 print("== seen.db and the log are public ==")
 day()
 _dump = "\n".join([*CLOSED.iterdump(), *db.iterdump()])
-_secret = re.compile(r"543\.?2?1?\b|432\.1|234\.56|235\b|1,?987|1,?988|2100|price-key")
+# (Whole numbers only: a ping's delay of "126.941235" seconds isn't the $235.)
+_secret = re.compile(r"(?<![\d.])(?:543(?:\.21?)?|432(?:\.10?)?|234\.56|235(?:\.00?)?|1,?987(?:\.65)?|1,?988(?:\.00?)?"
+                     r"|2,?100(?:\.00?)?)(?!\.?\d)|price-key")
+check("(looks for these prices however they are written, and not for digits inside other numbers)",
+      [bool(_secret.search(t)) for t in ("$543.21", '{"nm": 432.1}', "[234.56, 1]", "$235.", "$1,988.00", "1987.65,", "a price-key",
+                                         "126.941235", "286000000235", "20:13:42.002350+00:00", "2350", "432.15")],
+      [True] * 7 + [False] * 5)
 check("no price of TCG Price Lookup's in seen.db, nor the key", _secret.findall(_dump), [])
 check("...nor in the log", _secret.findall("".join(LOGS)), [])
 check("where they come from is", json.loads(m.meta_get(db, "market_status"))["source"], "TCG Price Lookup")
