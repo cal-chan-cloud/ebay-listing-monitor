@@ -9,8 +9,6 @@
   "max_queries_per_watch": 2,
   "_rotation_note": "2026-11-07: every multi-query watch rotates (owner's request): 21 watches had searches past max_queries_per_watch that never ran. Ten keep their first two searches every scan and rotate the rest through a third slot (max_queries 3; Espeon 1/75 keeps three, max_queries 4), because the second feeds an asking reference or finds many listings alone; the other eleven rotate through the second slot. Each never-run search seeds its backlog silently on its first run.",
   "min_request_interval_seconds": 2.0,
-  "_api_note": "For 2026-12-30 only, remove it from 2026-12-31 08:00 UTC on: eBay's usage service hangs on yesterday's numbers, and the ~600 calls made before the monitor went on from its own count (8c75a3e) are missing in that count. daily_calls is the day's limit while eBay's numbers can't be used; once they can, it has no effect.",
-  "api": {"daily_calls": 4400},
   "ebay_domain": "www.ebay.com",
   "price_drop_pct": 5,
   "price_drop_min": 1,
